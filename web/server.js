@@ -3,7 +3,7 @@
    feedback, and the update check. */
 
 const APP_VERSION = "1.0.2";
-const APP_BUILD = "2026-12-24 13:33"; // set by tools/stamp.sh at each build, so two builds of 1.0.0 can be told apart
+const APP_BUILD = "2026-12-24 13:39"; // set by tools/stamp.sh at each build, so two builds of 1.0.0 can be told apart
 // the project's community chat, shown in Settings › Help and updates when set (forks: put your own, or "")
 const COMMUNITY_URL = "https://discord.gg/v7X4qz9tAx";
 // append, leaving out anything that's null or false

@@ -652,6 +652,23 @@ func (h *Hub) blob(w http.ResponseWriter, r *http.Request, u *User) {
 	}
 	blobs := filepath.Join(h.roomDir(parts[0]), "blobs")
 	path := filepath.Join(blobs, parts[1])
+	// Files never change once stored. Whoever starts sending a file owns it (<id>.owner): only
+	// they add its pieces, and only they or a moderator may remove a stopped one. Files sent
+	// before 1.0.2 have no owner file: they can still be read, and only moderators remove them.
+	ownerOf := func() string { b, _ := os.ReadFile(path + ".owner"); return strings.TrimSpace(string(b)) }
+	claim := func() bool { // true if this person may add to this file
+		if _, err := os.Stat(path + ".owner"); err != nil {
+			if _, err := os.Stat(path + ".d"); err == nil {
+				return false // pieces from before owners were kept: nobody adds to them
+			}
+		}
+		if f, err := os.OpenFile(path+".owner", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600); err == nil {
+			f.WriteString(u.ID)
+			f.Close()
+			return true
+		}
+		return ownerOf() == u.ID
+	}
 	limit := h.blobLimit()
 	tooBig := func() { fail(w, 413, fmt.Sprintf("Files are limited to %d MB on this server.", h.maxMB)) }
 	if len(parts) == 3 { // one piece of a big file
@@ -659,6 +676,14 @@ func (h *Hub) blob(w http.ResponseWriter, r *http.Request, u *User) {
 		pp := filepath.Join(pdir, parts[2])
 		switch r.Method {
 		case "PUT":
+			if _, err := os.Stat(path); err == nil || !claim() {
+				fail(w, 403, "That file belongs to someone else.")
+				return
+			}
+			if _, err := os.Stat(pp); err == nil { // already here (sent again after a lost answer): keep the first
+				jsonOut(w, 200, map[string]bool{"ok": true})
+				return
+			}
 			if r.ContentLength > blobPieceMax {
 				fail(w, 413, "That piece is too big.")
 				return
@@ -705,6 +730,14 @@ func (h *Hub) blob(w http.ResponseWriter, r *http.Request, u *User) {
 	}
 	switch r.Method {
 	case "PUT":
+		if _, err := os.Stat(path); err == nil {
+			fail(w, 409, "A file with that name is already here.")
+			return
+		}
+		if _, err := os.Stat(path + ".d"); err == nil || !claim() {
+			fail(w, 403, "That file belongs to someone else.")
+			return
+		}
 		max := limit
 		if max == 0 {
 			max = 1 << 40
@@ -758,9 +791,14 @@ func (h *Hub) blob(w http.ResponseWriter, r *http.Request, u *User) {
 		}
 		io.Copy(w, f)
 	case "DELETE": // a big file whose sending was stopped: its pieces go
+		if ownerOf() != u.ID && !u.is("moderator") {
+			fail(w, 403, "Only the person who sent it, or a moderator, can remove it.")
+			return
+		}
 		if _, err := os.Stat(path + ".d"); err == nil {
 			os.RemoveAll(path + ".d")
 			os.Remove(path + ".kind")
+			os.Remove(path + ".owner")
 		}
 		jsonOut(w, 200, map[string]bool{"ok": true})
 	default:
