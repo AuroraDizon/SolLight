@@ -163,13 +163,13 @@ android/build.sh                                                 # Android (see 
 Leave Windows builds unstripped (no `-ldflags "-s -w"`): stripped Go programs are flagged by
 antivirus software far more often. The Windows icon and version details come from
 `rsrc_windows_amd64.syso`. After changing `sollight.ico` or the version, remake it with
-`python3 tools/winres.py sollight.ico 1.0.1`.
+`python3 tools/winres.py sollight.ico 1.0.2`.
 
 The Android build makes its own signing key the first time (`android/key.jks`, with its password in
 `android/key.pass`). Keep both safe and private: updates to the app must be signed with the same key.
 
 For one-click updates, each release also carries `SolLight-update.json` and its signature, made with
-`go run ./tools/signrelease -key update.key -version 1.0.1 -out DIR SolLight.exe SolLight.apk sollight sollight-arm64`.
+`go run ./tools/signrelease -key update.key -version 1.0.2 -out DIR SolLight.exe SolLight.apk sollight sollight-arm64`.
 The apps only install what that key signed (its public half is in `update.go`). Keep `update.key`
 private and out of git.
 

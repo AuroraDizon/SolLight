@@ -481,15 +481,16 @@ body.pip-call #musicBox{display:none}
 .w-wrap.theater .w-stage,.w-wrap:fullscreen .w-stage{flex:1;border-radius:0;min-height:0}
 .w-wrap.theater .w-video,.w-wrap:fullscreen .w-video{max-height:none;height:100%;width:100%;object-fit:contain}
 .w-wrap.theater .w-head,.w-wrap:fullscreen .w-head{position:absolute;top:0;left:0;right:0;z-index:4;padding:12px 16px;background:linear-gradient(rgba(0,0,0,.7),transparent);opacity:0;transition:opacity .3s}
-.w-wrap.theater .w-bar,.w-wrap:fullscreen .w-bar{position:absolute;left:0;right:0;bottom:0;z-index:4;padding:14px 16px;background:linear-gradient(transparent,rgba(0,0,0,.8));opacity:0;transition:opacity .3s}
-.w-wrap.theater.awake .w-head,.w-wrap.theater.awake .w-bar,.w-wrap.theater .w-bar:focus-within,.w-wrap.theater .w-bar:hover,
-.w-wrap:fullscreen.awake .w-head,.w-wrap:fullscreen.awake .w-bar,.w-wrap:fullscreen .w-bar:hover{opacity:1}
+/* the button bar sits below the picture (not over it), so it never covers the video's own controls or the chat */
+.w-wrap.theater .w-bar,.w-wrap:fullscreen .w-bar{position:relative;flex:none;z-index:4;padding:8px 16px 10px;background:#000}
+.w-wrap.theater #wErr,.w-wrap:fullscreen #wErr{flex:none;margin:0;padding:0 16px 6px;background:#000}
+.w-wrap.theater.awake .w-head,.w-wrap:fullscreen.awake .w-head{opacity:1}
 .w-wrap.theater .w-say-row,.w-wrap:fullscreen .w-say-row{display:flex}
 .w-say-x{flex:none;width:30px;height:30px;border-radius:50%;border:1px solid rgba(255,255,255,.2);background:rgba(14,10,22,.7);color:#fff;font-size:18px;line-height:1;cursor:pointer;opacity:.5}
 .w-say-x:hover,.w-say-x:focus-visible{opacity:1}
-.w-wrap.theater .w-bubbles,.w-wrap:fullscreen .w-bubbles{bottom:64px}
-.w-wrap.theater.awake .w-say-row,.w-wrap:fullscreen.awake .w-say-row{bottom:140px}
-.w-wrap.theater.awake .w-bubbles,.w-wrap:fullscreen.awake .w-bubbles{bottom:192px}
+/* above the video's own controls at the bottom of the picture */
+.w-wrap.theater .w-say-row,.w-wrap:fullscreen .w-say-row{bottom:60px}
+.w-wrap.theater .w-bubbles,.w-wrap:fullscreen .w-bubbles{bottom:108px}
 .w-wrap:fullscreen{background:#000;display:flex;flex-direction:column;padding:0}
 @media (max-width:899px){.w-bubbles{width:70%;bottom:12px}}
 body.w-theater .panel,body.w-theater .layout,body.w-theater .sideview,body.w-theater #splitBody{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;transform:none!important;filter:none!important;contain:none!important}

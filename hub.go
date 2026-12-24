@@ -12,6 +12,7 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -22,6 +23,7 @@ import (
 	"regexp"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -67,9 +69,10 @@ type Hub struct {
 }
 
 var (
-	reRoom = regexp.MustCompile(`^[0-9a-f]{32}$`)
-	reBlob = regexp.MustCompile(`^[0-9a-f]{16}$`)
-	reKey  = regexp.MustCompile(`^[a-z]{1,8}(:[A-Za-z0-9 _.\-]{1,80}){0,3}$`)
+	reRoom  = regexp.MustCompile(`^[0-9a-f]{32}$`)
+	reBlob  = regexp.MustCompile(`^[0-9a-f]{16}$`)
+	rePiece = regexp.MustCompile(`^(0|[1-9][0-9]{0,5})$`)
+	reKey   = regexp.MustCompile(`^[a-z]{1,8}(:[A-Za-z0-9 _.\-]{1,80}){0,3}$`)
 )
 
 func newHub(dir string, maxMB int64) *Hub {
@@ -576,9 +579,63 @@ func (h *Hub) signal(w http.ResponseWriter, r *http.Request, u *User) {
 	jsonOut(w, 200, map[string]bool{"ok": true})
 }
 
+// Files sent in rooms. Small ones (and everything from apps before 1.0.2) are one sealed file,
+// blobs/<id>. Bigger ones come in sealed pieces, blobs/<id>.d/<n>, each locked on the sender's
+// device on its own, so no file is ever held whole in memory here or on the devices. Pieces can be
+// sent again after a dropped connection; GET /hub/blob/<room>/<id>?pieces lists the ones that arrived.
+const blobPieceMax = 9 << 20 // a sealed piece: 8 MiB of the file plus a little
+
+// blobLimit: the admin's "largest file" in bytes, 0 for no limit
+func (h *Hub) blobLimit() int64 {
+	if h.maxMB < 0 {
+		return 0
+	}
+	return h.maxMB << 20
+}
+
+// diskOK: keep a margin free so the server's disk never fills up completely
+func diskOK(dir string, adding int64) bool {
+	free := diskFree(dir)
+	return free == 0 || int64(free)-adding > 2<<30 // 0: unknown, let it through
+}
+
+// saveStream copies the request body into path through a temporary file, up to max bytes
+func saveStream(path string, body io.Reader, max int64) (int64, error) {
+	tmp := path + ".tmp"
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0600)
+	if err != nil {
+		return 0, err
+	}
+	n, err := io.Copy(f, io.LimitReader(body, max+1))
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil && n > max {
+		err = errTooBig
+	}
+	if err != nil {
+		os.Remove(tmp)
+		return n, err
+	}
+	return n, os.Rename(tmp, path)
+}
+
+var errTooBig = errors.New("too big")
+
+func dirSize(dir string) int64 {
+	var n int64
+	ents, _ := os.ReadDir(dir)
+	for _, e := range ents {
+		if i, err := e.Info(); err == nil && !e.IsDir() {
+			n += i.Size()
+		}
+	}
+	return n
+}
+
 func (h *Hub) blob(w http.ResponseWriter, r *http.Request, u *User) {
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/hub/blob/"), "/")
-	if len(parts) != 2 || !reRoom.MatchString(parts[0]) || !reBlob.MatchString(parts[1]) {
+	if len(parts) < 2 || len(parts) > 3 || !reRoom.MatchString(parts[0]) || !reBlob.MatchString(parts[1]) || (len(parts) == 3 && !rePiece.MatchString(parts[2])) {
 		fail(w, 404, "Not found")
 		return
 	}
@@ -593,16 +650,79 @@ func (h *Hub) blob(w http.ResponseWriter, r *http.Request, u *User) {
 		fail(w, 403, err.Error())
 		return
 	}
-	path := filepath.Join(h.roomDir(parts[0]), "blobs", parts[1])
+	blobs := filepath.Join(h.roomDir(parts[0]), "blobs")
+	path := filepath.Join(blobs, parts[1])
+	limit := h.blobLimit()
+	tooBig := func() { fail(w, 413, fmt.Sprintf("Files are limited to %d MB on this server.", h.maxMB)) }
+	if len(parts) == 3 { // one piece of a big file
+		pdir := path + ".d"
+		pp := filepath.Join(pdir, parts[2])
+		switch r.Method {
+		case "PUT":
+			if r.ContentLength > blobPieceMax {
+				fail(w, 413, "That piece is too big.")
+				return
+			}
+			if limit > 0 && dirSize(pdir)+r.ContentLength > limit+limit/50+(1<<20) {
+				tooBig()
+				return
+			}
+			if !diskOK(blobs, blobPieceMax) {
+				fail(w, 507, "The server's disk is nearly full, so it can't take this file. Ask the admin to make some room.")
+				return
+			}
+			os.MkdirAll(pdir, 0700)
+			if _, err := saveStream(pp, r.Body, blobPieceMax); err != nil {
+				if err == errTooBig {
+					fail(w, 413, "That piece is too big.")
+				} else {
+					fail(w, 500, "Couldn't store it")
+				}
+				return
+			}
+			if k := blobKind(r); k != "" {
+				os.WriteFile(path+".kind", []byte(k), 0600)
+			}
+			jsonOut(w, 200, map[string]bool{"ok": true})
+		case "GET":
+			f, err := os.Open(pp)
+			if err != nil {
+				if _, e := os.Stat(path + ".gone"); e == nil {
+					fail(w, 410, "This was cleared off the server.")
+					return
+				}
+				fail(w, 404, "Not here yet")
+				return
+			}
+			defer f.Close()
+			w.Header().Set("Content-Type", "application/octet-stream")
+			w.Header().Set("Cache-Control", "no-store")
+			io.Copy(w, f)
+		default:
+			fail(w, 405, "No")
+		}
+		return
+	}
 	switch r.Method {
 	case "PUT":
-		data, err := io.ReadAll(io.LimitReader(r.Body, h.maxMB<<20+1024))
-		if err != nil || int64(len(data)) > h.maxMB<<20 {
-			fail(w, 413, fmt.Sprintf("Files are limited to %d MB.", h.maxMB))
+		max := limit
+		if max == 0 {
+			max = 1 << 40
+		}
+		if r.ContentLength > max+1024 {
+			tooBig()
 			return
 		}
-		if err := writeAtomic(path, data); err != nil {
-			fail(w, 500, "Couldn't store it")
+		if !diskOK(blobs, r.ContentLength) {
+			fail(w, 507, "The server's disk is nearly full, so it can't take this file. Ask the admin to make some room.")
+			return
+		}
+		if _, err := saveStream(path, r.Body, max+1024); err != nil {
+			if err == errTooBig {
+				tooBig()
+			} else {
+				fail(w, 500, "Couldn't store it")
+			}
 			return
 		}
 		if k := blobKind(r); k != "" {
@@ -610,7 +730,18 @@ func (h *Hub) blob(w http.ResponseWriter, r *http.Request, u *User) {
 		}
 		jsonOut(w, 200, map[string]bool{"ok": true})
 	case "GET":
-		data, err := os.ReadFile(path)
+		if _, ok := r.URL.Query()["pieces"]; ok { // which pieces of a big file have arrived
+			have := []int{}
+			ents, _ := os.ReadDir(path + ".d")
+			for _, e := range ents {
+				if n, err := strconv.Atoi(e.Name()); err == nil && rePiece.MatchString(e.Name()) {
+					have = append(have, n)
+				}
+			}
+			jsonOut(w, 200, map[string]any{"have": have})
+			return
+		}
+		f, err := os.Open(path)
 		if err != nil {
 			if _, e := os.Stat(path + ".gone"); e == nil {
 				fail(w, 410, "This was cleared off the server.")
@@ -619,9 +750,19 @@ func (h *Hub) blob(w http.ResponseWriter, r *http.Request, u *User) {
 			fail(w, 404, "Not here yet")
 			return
 		}
+		defer f.Close()
 		w.Header().Set("Content-Type", "application/octet-stream")
 		w.Header().Set("Cache-Control", "no-store")
-		w.Write(data)
+		if st, err := f.Stat(); err == nil {
+			w.Header().Set("Content-Length", strconv.FormatInt(st.Size(), 10))
+		}
+		io.Copy(w, f)
+	case "DELETE": // a big file whose sending was stopped: its pieces go
+		if _, err := os.Stat(path + ".d"); err == nil {
+			os.RemoveAll(path + ".d")
+			os.Remove(path + ".kind")
+		}
+		jsonOut(w, 200, map[string]bool{"ok": true})
 	default:
 		fail(w, 405, "No")
 	}
@@ -642,7 +783,7 @@ func runHub(addr, dir string, maxMB int64, turnPort int, libs []*mediaLib, domai
 	terms.dir = dir
 	bugs.dir = filepath.Join(dir, "bugs")
 	serverDomain = domain
-	if acct.d.Settings.MaxMB > 0 {
+	if acct.d.Settings.MaxMB != 0 {
 		maxMB = acct.d.Settings.MaxMB
 	}
 	h := newHub(dir, maxMB)

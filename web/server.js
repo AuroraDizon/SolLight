@@ -2,8 +2,8 @@
 /* Sol Light: your account on the server, the admin panel, friends and profiles,
    feedback, and the update check. */
 
-const APP_VERSION = "1.0.1";
-const APP_BUILD = "2026-12-24 12:57"; // set by tools/stamp.sh at each build, so two builds of 1.0.0 can be told apart
+const APP_VERSION = "1.0.2";
+const APP_BUILD = "2026-12-24 13:33"; // set by tools/stamp.sh at each build, so two builds of 1.0.0 can be told apart
 // the project's community chat, shown in Settings › Help and updates when set (forks: put your own, or "")
 const COMMUNITY_URL = "https://discord.gg/v7X4qz9tAx";
 // append, leaving out anything that's null or false
@@ -558,7 +558,12 @@ async function openAdmin(tab = "server"){
         ...field("This server's address, for friends on other servers", s.publicURL, v => s.publicURL = v, {placeholder: st.edition === "open" ? "https://chat.example.com" : "https://yourserver.your-tailnet.ts.net"}),
         el("p", {class: "note"}, "Friend codes from other servers send requests here. Leave it empty to use the address people sign in with."),
         ...field("Project on GitHub, for the update check", s.updateRepo, v => s.updateRepo = v, {placeholder: "owner/sol-light"}),
-        ...field("Largest file people can send, in MB", s.maxMB, v => s.maxMB = +v || 100, {type: "number", min: 1, max: 4096}),
+        ...(() => {
+          let keep = s.maxMB > 0 ? s.maxMB : 1024;
+          const f = field("Largest file people can send in rooms, in MB (1024 MB is 1 GB)", s.maxMB > 0 ? s.maxMB : "", v => { keep = Math.max(1, Math.round(+v) || 1024); s.maxMB = keep; }, {type: "number", min: 1, max: 1048576, disabled: s.maxMB < 0 || null});
+          const none = sw("No limit (big files go in pieces; the server keeps 2 GB of its disk free and turns files away when it's that full)", s.maxMB < 0, v => { s.maxMB = v ? -1 : keep; f[1].disabled = v; if (!v) f[1].value = keep; });
+          return [...f, none];
+        })(),
         st.edition === "open" ? sw("Members may start rooms (otherwise only moderators and admins)", s.membersRooms, v => s.membersRooms = v) : null,
         sw("Members may share this server's libraries with their friends (admins always can)", s.membersShare, v => s.membersShare = v),
         sw("Watch shows only the menus: people see just what admins and moderators put in them (Watch › 🗂 Organize menus), not the plain folders", s.menusOnly, v => s.menusOnly = v),

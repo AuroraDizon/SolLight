@@ -100,7 +100,7 @@ const Files = (() => {
       ...subs.map(folderRow),
       ...files.map(row),
       !subs.length && !files.length ? el("p", {class: "note"}, q ? "Nothing matches." : folder ? "This folder is empty. Upload, or drag files here from your computer." : "Nothing shared in this room yet. Upload files, or drag them here from your computer. Files sent in the chat show up here too.") : null,
-      el("p", {class: "note", style: "margin-top:12px"}, "Locked on your device before they leave it: the server keeps them but can't open them. Largest file: set on the server (--max-mb)."),
+      el("p", {class: "note", style: "margin-top:12px"}, "Locked on your device before they leave it: the server keeps them but can't open them. " + (Sync.limitText() ? `Largest file: ${Sync.limitText()} (the admin sets this).` : "Any size: big files go up in pieces, and carry on if the connection drops.")),
       el("div", {class: "ph-drop"}, "Drop files here to share them in " + r.title));
     let depth = 0;
     wrap.addEventListener("dragenter", e => { if ([...e.dataTransfer.types].includes("Files")){ depth++; wrap.classList.add("dropping"); } });

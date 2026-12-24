@@ -52,7 +52,7 @@ import android.provider.OpenableColumns;
  */
 public class Main extends Activity {
     static final String HOST = "sollight.app";
-    static final int PICK = 1, SAVE = 2, VIDEO_APP = 3;
+    static final int PICK = 1, SAVE = 2, VIDEO_APP = 3, SAVE_BIG = 4;
     String vaLib = "", vaPath = ""; double vaDur = 0; // the video handed to another app
     static volatile Main current;
     static volatile String pendingVideo; // the phone player's last word on where a video stopped
@@ -128,6 +128,10 @@ public class Main extends Activity {
     static final int MEDIA_PERMS = 8;
     ValueCallback<Uri[]> fileCallback;
     byte[] pendingSave;
+    /* big files from chat: the page picks where, then sends the file a piece at a time */
+    volatile String bigState = "";
+    OutputStream bigOut;
+    Uri bigUri;
     int notifyId = 1;
     final ConcurrentHashMap<String, HttpURLConnection> open = new ConcurrentHashMap<String, HttpURLConnection>();
 
@@ -720,6 +724,36 @@ public class Main extends Activity {
         }
 
         @JavascriptInterface
+        public void saveStart(final String name, final String type) {
+            bigState = "wait";
+            runOnUiThread(new Runnable() { public void run() {
+                try {
+                    Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                    i.addCategory(Intent.CATEGORY_OPENABLE);
+                    i.setType(type == null || type.isEmpty() ? "application/octet-stream" : type);
+                    i.putExtra(Intent.EXTRA_TITLE, name);
+                    startActivityForResult(i, SAVE_BIG);
+                } catch (Exception e) { bigState = "no"; }
+            } });
+        }
+
+        @JavascriptInterface
+        public String saveState() { return bigState; }
+
+        @JavascriptInterface
+        public boolean saveChunk(String base64) {
+            try { bigOut.write(Base64.decode(base64, Base64.DEFAULT)); return true; } catch (Exception e) { return false; }
+        }
+
+        @JavascriptInterface
+        public void saveEnd(boolean ok) {
+            try { if (bigOut != null) bigOut.close(); } catch (Exception ignored) { }
+            bigOut = null; bigState = "";
+            if (!ok && bigUri != null) { try { android.provider.DocumentsContract.deleteDocument(getContentResolver(), bigUri); } catch (Exception ignored) { } }
+            bigUri = null;
+        }
+
+        @JavascriptInterface
         public void saveFile(final String name, final String base64, final String type) {
             runOnUiThread(new Runnable() {
                 public void run() {
@@ -771,6 +805,12 @@ public class Main extends Activity {
             double dur = len > 0 ? len / 1000.0 : vaDur;
             final String js = "typeof Watch !== \"undefined\" && Watch.nativeDone && Watch.nativeDone(" + (ms / 1000.0) + "," + ended + "," + JSONObject.quote(vaLib) + "," + JSONObject.quote(vaPath) + "," + dur + ")";
             if (web != null) web.evaluateJavascript(js, null); else pendingVideo = js;
+            return;
+        }
+        if (req == SAVE_BIG) {
+            if (code != RESULT_OK || data == null || data.getData() == null) { bigState = "no"; return; }
+            try { bigUri = data.getData(); bigOut = getContentResolver().openOutputStream(bigUri); bigState = "ready"; }
+            catch (Exception e) { bigState = "no"; Toast.makeText(this, "Couldn't save there.", Toast.LENGTH_LONG).show(); }
             return;
         }
         if (req == SAVE) {

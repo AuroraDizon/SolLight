@@ -439,8 +439,18 @@ const Sync = {
 
   /* files travel separately: sealed on this device, then stored on the hub */
   urls: new Map(),
+  /* Big files go in pieces of 8 MB, each locked on its own (with its number and the count, so
+     pieces can't be swapped or left out). Only one piece is in memory at a time, a dropped
+     connection waits and carries on, and extra.signal stops it. Small files stay one piece, as
+     before, so older apps can still open them. */
+  PIECE: 8 * 1048576,
+  pieceAAD: (room, id, i, n) => `${room.id}|file:${id}|${i}/${n}`,
+  limitText(){ const mb = Server?.cfg?.maxMB; return mb > 0 ? (mb >= 1024 ? (mb / 1024).toFixed(mb % 1024 ? 1 : 0) + " GB" : mb + " MB") : ""; },
   async upload(room, file, onProgress, extra = {}){
-    const kind = extra.blobKind || ""; extra = {...extra}; delete extra.blobKind;
+    const mb = typeof Server !== "undefined" ? Server.cfg?.maxMB : 0;
+    if (mb > 0 && file.size > mb * 1048576) throw new Error(`${file.name || "That file"} is bigger than this server allows (${this.limitText()}).`);
+    if (file.size > this.PIECE) return this.uploadPieces(room, file, onProgress, extra);
+    const kind = extra.blobKind || ""; extra = {...extra}; delete extra.blobKind; delete extra.signal;
     const id = randHex(8), data = new Uint8Array(await file.arrayBuffer());
     const sealed = await Crypt.seal(room.key, data, room.id + "|file:" + id);
     if (Net.native()){
@@ -463,6 +473,76 @@ const Sync = {
     await this.put(room, "f:" + id, meta);
     return meta;
   },
+  async putPiece(room, id, i, sealed, kind, onFrac, signal){
+    const url = this.hubURL(`/hub/blob/${room.id}/${id}/${i}`);
+    if (Net.native()){
+      const r = await Net.fetch(url, {method: "PUT", headers: {"X-Room-Token": room.token, ...(kind ? {"X-Blob-Kind": kind} : {})}, body: sealed, signal, timeout: 300000});
+      if (!r.ok){ const e = new Error(safeErr(await r.text()) || "Upload failed"); e.status = r.status; throw e; }
+      return;
+    }
+    await new Promise((res, rej) => {
+      const x = new XMLHttpRequest(); x.open("PUT", url);
+      x.setRequestHeader("X-Room-Token", room.token);
+      if (Server.token) x.setRequestHeader("X-SL-Session", Server.token);
+      if (kind) x.setRequestHeader("X-Blob-Kind", kind);
+      x.upload.onprogress = e => e.lengthComputable && onFrac(e.loaded / e.total);
+      x.onload = () => { if (x.status === 200) return res(); const e = new Error(safeErr(x.responseText) || "Upload failed"); e.status = x.status; rej(e); };
+      x.onerror = () => rej(new Error("Couldn't reach the server."));
+      if (signal) signal.addEventListener("abort", () => { x.abort(); rej(new DOMException("Stopped", "AbortError")); }, {once: true});
+      x.send(sealed);
+    });
+  },
+  async uploadPieces(room, file, onProgress, extra){
+    const kind = extra.blobKind || "", signal = extra.signal; extra = {...extra}; delete extra.blobKind; delete extra.signal;
+    const id = randHex(8), n = Math.ceil(file.size / this.PIECE);
+    const prog = f => onProgress && onProgress(Math.min(1, f));
+    for (let i = 0; i < n; i++){
+      let wait = 2000;
+      for (;;){
+        if (signal?.aborted) throw new DOMException("Stopped", "AbortError");
+        try {
+          const plain = new Uint8Array(await file.slice(i * this.PIECE, (i + 1) * this.PIECE).arrayBuffer());
+          const sealed = await Crypt.seal(room.key, plain, this.pieceAAD(room, id, i, n));
+          await this.putPiece(room, id, i, sealed, kind, f => prog((i + f) / n), signal);
+          break;
+        } catch (e){
+          if (e.name === "AbortError" || signal?.aborted || e.status && e.status !== 408 && e.status < 500 || e.status === 507){
+            Net.fetch(this.hubURL(`/hub/blob/${room.id}/${id}`), {method: "DELETE", headers: {"X-Room-Token": room.token}}).catch(() => {}); // don't leave the pieces sent so far
+          }
+          if (e.name === "AbortError" || signal?.aborted) throw new DOMException("Stopped", "AbortError");
+          if (e.status && e.status !== 408 && e.status < 500 || e.status === 507) throw e; // refused (too big, disk full, not allowed): trying again won't help
+          onProgress && onProgress((i / n), "Waiting for the connection…");
+          await sleep(wait); wait = Math.min(30000, wait * 2);
+        }
+      }
+      prog((i + 1) / n);
+    }
+    const meta = {id, name: (file.name || "file").slice(0, 180), type: file.type || "application/octet-stream", size: file.size, pieces: n, psize: this.PIECE, author: Me.name, ts: Date.now() / 1000, ...extra};
+    await this.put(room, "f:" + id, meta);
+    return meta;
+  },
+  /* a big file's pieces, opened one at a time, in order */
+  async eachPiece(room, meta, fn, {signal, onProgress} = {}){
+    const n = meta.pieces;
+    for (let i = 0; i < n; i++){
+      let tries = 0, plain;
+      for (;;){
+        if (signal?.aborted) throw new DOMException("Stopped", "AbortError");
+        try {
+          const r = await Net.fetch(this.hubURL(`/hub/blob/${room.id}/${meta.id}/${i}`), {headers: {"X-Room-Token": room.token}, signal, timeout: 300000});
+          if (r.status === 410) throw Object.assign(new Error("This was cleared off the server."), {final: true});
+          if (!r.ok) throw new Error("not yet");
+          plain = await Crypt.open(room.key, new Uint8Array(await r.arrayBuffer()), this.pieceAAD(room, meta.id, i, n));
+          break;
+        } catch (e){
+          if (e.name === "AbortError" || e.final || ++tries > 6) throw e;
+          await sleep(1500 * tries);
+        }
+      }
+      await fn(plain, i, n);
+      onProgress && onProgress((i + 1) / n);
+    }
+  },
   /* Decrypted files live in memory as blob URLs. Only the most recent ones are kept (about 80 MB);
      older ones that nothing on screen is showing are let go, and come back from this device's store if needed. */
   sizes: new Map(), used: new Map(), keepMB: 80,
@@ -473,7 +553,7 @@ const Sync = {
     return p;
   },
   _size: new Map(),
-  blobURL(bytes, type){ const u = URL.createObjectURL(new Blob([bytes], {type})); this._size.set(u, bytes.byteLength || bytes.size || 0); return u; },
+  blobURL(bytes, type){ const u = URL.createObjectURL(bytes instanceof Blob ? bytes : new Blob([bytes], {type})); this._size.set(u, bytes.byteLength || bytes.size || 0); return u; },
   touch(ck){ const p = this.urls.get(ck); this.urls.delete(ck); this.urls.set(ck, p); this.used.set(ck, Date.now()); return p; },
   async trim(){
     let total = 0; for (const n of this.sizes.values()) total += n;
@@ -486,7 +566,16 @@ const Sync = {
     }
   },
   async fileData(room, id){
-    const ck = room.id + "/" + id;
+    const ck = room.id + "/" + id, meta = room.get("f:" + id) || {};
+    if (meta.pieces){ // a big file: put together as a Blob, which the browser can keep on disk
+      let blob = new Blob([], {type: meta.type || "application/octet-stream"});
+      const big = meta.size > 32 * 1048576, ac = new AbortController(), label = `Opening ${meta.name || "the file"}`;
+      try {
+        await this.eachPiece(room, meta, p => { blob = new Blob([blob, p], {type: blob.type}); }, {signal: ac.signal,
+          onProgress: big && typeof showProgress === "function" ? f => showProgress(label, f, () => ac.abort()) : null});
+      } finally { if (big && typeof showProgress === "function") showProgress("", -1); }
+      return blob;
+    }
     let sealed = await DB.get("blobs", ck);
     if (!sealed){
       const r = await Net.fetch(this.hubURL(`/hub/blob/${room.id}/${id}`), {headers: {"X-Room-Token": room.token}, timeout: 300000});

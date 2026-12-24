@@ -249,6 +249,10 @@ Make the account, then open the **Admin** panel (the shield button at the top) a
 
 - **Server:** the server's name, who may make accounts (by invite code is the default), a message
   everyone sees, voice channel names, the largest file people may send, and where the data is kept.
+  Files sent in rooms can be any size if you tick **No limit** (new servers start at 1 GB). Big files
+  go up and down in locked 8 MB pieces, so they never have to fit in memory, a dropped connection
+  carries on where it stopped, and **■ Stop** cancels. The server turns files away once its disk is
+  down to 2 GB free.
 - **Features:** switch parts of the app on or off for everyone. The Files tab starts off.
 - **Media folders:** see the next section.
 - **Chat media:** how long pictures and files sent in chat are kept. Videos can't be sent in chat.

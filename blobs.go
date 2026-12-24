@@ -24,7 +24,7 @@ import (
 func (h *Hub) blobBytes() int64 {
 	var n int64
 	filepath.Walk(filepath.Join(h.dir, "rooms"), func(p string, info os.FileInfo, err error) error {
-		if err == nil && !info.IsDir() && filepath.Base(filepath.Dir(p)) == "blobs" {
+		if err == nil && !info.IsDir() && (filepath.Base(filepath.Dir(p)) == "blobs" || filepath.Base(filepath.Dir(filepath.Dir(p))) == "blobs") {
 			n += info.Size()
 		}
 		return nil
@@ -61,6 +61,7 @@ func (h *Hub) prune(imgDays, fileDays int) int {
 		}
 		if days > 0 && now.Sub(info.ModTime()) > time.Duration(days)*24*time.Hour {
 			os.Remove(strings.TrimSuffix(p, ".kind"))
+			os.RemoveAll(strings.TrimSuffix(p, ".kind") + ".d") // a big file's pieces
 			os.Remove(p)
 			os.WriteFile(strings.TrimSuffix(p, ".kind")+".gone", nil, 0600)
 			n++

@@ -38,10 +38,10 @@ import (
 // or "open" (Sol Light: the server gives out room access, reachable from the internet).
 var edition = "locked"
 
-const appVersion = "1.0.1"
+const appVersion = "1.0.2"
 
 // appBuild: when this server was built (tools/stamp.sh), shown in Settings next to the version
-const appBuild = "2026-12-24 12:57"
+const appBuild = "2026-12-24 13:33"
 
 var allFeatures = []string{"forum", "notebook", "journal", "watch", "read", "music", "board", "files",
 	"bookmarks", "split", "calls", "voice", "friends", "librarySharing", "linkPreviews", "feedback", "serverFiles", "terminal"}
@@ -149,7 +149,7 @@ type Settings struct {
 	Features      map[string]bool `json:"features"`
 	PruneImages   int             `json:"pruneImagesDays"` // 0 = keep forever
 	PruneFiles    int             `json:"pruneFilesDays"`
-	MaxMB         int64           `json:"maxMB"`
+	MaxMB         int64           `json:"maxMB"`      // largest file people can send; -1 for no limit
 	PublicURL     string          `json:"publicURL"`  // how friends on other servers reach this one
 	UpdateRepo    string          `json:"updateRepo"` // "owner/repo" on GitHub
 	MembersShare  bool            `json:"membersShare"`
@@ -195,7 +195,7 @@ func defaultSettings() Settings {
 	for _, x := range allFeatures {
 		f[x] = !featuresOffByDefault[x]
 	}
-	return Settings{Name: "Sol Light", Registration: "invite", Features: f, MaxMB: 100, PruneImages: 0, PruneFiles: 0,
+	return Settings{Name: "Sol Light", Registration: "invite", Features: f, MaxMB: 1024, PruneImages: 0, PruneFiles: 0,
 		UpdateRepo: "AuroraDizon/SolLight", MembersShare: false, MembersRooms: true, VoiceChannels: []string{"Lobby", "Games", "Quiet room"}}
 }
 
@@ -219,7 +219,7 @@ func openAccounts(dir string) *Accounts {
 	if a.d.Settings.Registration == "" {
 		a.d.Settings.Registration = "invite"
 	}
-	if a.d.Settings.MaxMB <= 0 {
+	if a.d.Settings.MaxMB == 0 || a.d.Settings.MaxMB < -1 {
 		a.d.Settings.MaxMB = 100
 	}
 	if a.d.Settings.VoiceChannels == nil {
@@ -794,7 +794,7 @@ func (h *Hub) admin(w http.ResponseWriter, r *http.Request, u *User, what string
 		if s.Registration != "open" && s.Registration != "invite" && s.Registration != "closed" {
 			s.Registration = "invite"
 		}
-		if s.MaxMB < 1 || s.MaxMB > 4096 {
+		if s.MaxMB != -1 && (s.MaxMB < 1 || s.MaxMB > 1<<20) { // -1: no limit
 			s.MaxMB = 100
 		}
 		if s.PruneImages < 0 {

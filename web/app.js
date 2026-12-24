@@ -1153,7 +1153,10 @@ function msgNode(r, m, cont, hs, prof){
   return el("div", {class: `msg ${mine ? "mine" : "theirs"}${cont ? " cont" : ""}`, "data-uid": m.uid}, mine ? null : avatarEl(prof || {name: m.author}, {size:"chat", card: true}), bubble, acts);
 }
 function fileChip(r, f){
-  return el("a", {class:"filechip", href:"#", title:"Download " + f.name, onclick: async e => { e.preventDefault(); try { const u = await Sync.fileURL(r, f.id); download(f.name, await (await fetch(u)).blob()); } catch { toast("That file hasn't arrived yet."); } }},
+  return el("a", {class:"filechip", href:"#", title:"Download " + f.name, onclick: async e => { e.preventDefault();
+    const real = r.get("f:" + f.id) || f; // the Files tab labels its chip "Download"
+    if (real.pieces) return saveBig(r, real);
+    try { const u = await Sync.fileURL(r, f.id); download(real.name, await (await fetch(u)).blob()); } catch { toast("That file hasn't arrived yet."); } }},
     icon("file"), el("span", {}, f.name), el("small", {}, fmtSize(f.size || 0)));
 }
 async function heart(m){
@@ -1273,15 +1276,25 @@ async function send(){
   const r = R(), batch = S.pending.slice();
   try {
     const ids = [];
-    for (const p of batch){ if (!p.meta) p.meta = await Sync.upload(r, p.file, f => p.bar && (p.bar.style.width = (f*100) + "%"), {blobKind: isImg(p.file) ? "chat-image" : "chat-file"}); ids.push(p.meta.id); }
+    const ac = new AbortController(); S.sendStop = ac;
+    for (const p of batch){
+      if (!p.meta){
+        const big = p.file.size > Sync.PIECE, label = `Sending ${p.file.name || "a file"} (${fmtSize(p.file.size)})`;
+        try {
+          p.meta = await Sync.upload(r, p.file, (f, note) => { if (p.bar) p.bar.style.width = (f*100) + "%"; if (big) showProgress(note ? `${label}. ${note}` : label, f, () => ac.abort()); },
+            {blobKind: isImg(p.file) ? "chat-image" : "chat-file", signal: ac.signal});
+        } finally { if (big) showProgress("", -1); }
+      }
+      ids.push(p.meta.id);
+    }
     const uid = randHex(12);
     await Sync.put(r, "m:" + uid, {uid, author: Me.name, text, attachments: ids, ts: Date.now()/1000});
     Links.attach(r, uid);
     batch.forEach(p => URL.revokeObjectURL(p.url)); S.pending = S.pending.filter(p => !batch.includes(p)); renderTray();
     if (input.value === text) input.value = "";
     autosize(); S.lastType = 0; S.stick = true; renderMessages({bottom:true});
-  } catch (e){ toast(e.message, 5000); }
-  finally { sending = false; $("#sendBtn").disabled = false; input.focus(); if (S.sendAgain){ S.sendAgain = false; send(); } }
+  } catch (e){ toast(e.name === "AbortError" ? "Stopped. The file wasn't sent." : e.message, 5000); }
+  finally { sending = false; S.sendStop = null; $("#sendBtn").disabled = false; input.focus(); if (S.sendAgain){ S.sendAgain = false; send(); } }
 }
 const chatPanel = $("#chatPanel"); let dragDepth = 0;
 chatPanel.addEventListener("dragenter", e => { if (e.dataTransfer.types.includes("Files")){ dragDepth++; $("#drop").hidden = false; } });
@@ -1764,6 +1777,36 @@ async function download(name, data, type, handle){
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
 const safeName = s => (s || "").replace(/[^\p{L}\p{N} ._-]+/gu, "").trim() || "file";
+/* a big file straight to where it's saved, a piece at a time, so it's never whole in memory */
+async function saveBig(r, f){
+  const type = f.type || "application/octet-stream", ac = new AbortController(), label = `Downloading ${f.name}`;
+  const prog = x => showProgress(label, x, () => ac.abort());
+  try {
+    if (window.SolLightAndroid?.saveStart){
+      SolLightAndroid.saveStart(f.name, type);
+      let st; while ((st = SolLightAndroid.saveState()) === "wait") await sleep(300);
+      if (st !== "ready") return;
+      prog(0);
+      await Sync.eachPiece(r, f, p => { if (!SolLightAndroid.saveChunk(b64(p))) throw new Error("The phone couldn't write the file."); }, {signal: ac.signal, onProgress: prog});
+      SolLightAndroid.saveEnd(true); toast(`Saved ${f.name}.`);
+      return;
+    }
+    let h = null; try { h = await pickSave(f.name, type); } catch { return; } // cancelled
+    if (h){
+      const w = await h.createWritable(); prog(0);
+      try { await Sync.eachPiece(r, f, p => w.write(p), {signal: ac.signal, onProgress: prog}); await w.close(); toast(`Saved as ${h.name}.`); }
+      catch (e){ await w.abort().catch(() => {}); throw e; }
+      return;
+    }
+    prog(0); let blob = new Blob([], {type});
+    await Sync.eachPiece(r, f, p => { blob = new Blob([blob, p], {type}); }, {signal: ac.signal, onProgress: prog});
+    const a = el("a", {href: URL.createObjectURL(blob), download: f.name}); document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  } catch (e){
+    if (window.SolLightAndroid?.saveEnd) try { SolLightAndroid.saveEnd(false); } catch {}
+    toast(e.name === "AbortError" ? "Download stopped." : (e.message === "not yet" ? "That file hasn't fully arrived yet." : e.message), 6000);
+  } finally { showProgress("", -1); }
+}
 function downloadPage(kind){
   const title = titleIn.value.trim() || "Untitled";
   if (kind === "txt") return download(safeName(title) + ".txt", title + "\n\n" + editor.innerText, "text/plain");
