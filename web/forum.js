@@ -127,7 +127,7 @@ const Forum = (() => {
       } else { whenSeen(v, load); out.push(v); }
     }
     for (const f of other) out.push(fileChip(r, f));
-    if (p.gif && typeof Gifs !== "undefined"){ const g = Gifs.node(p.gif); if (g) out.push(g); }
+    if (p.gif && typeof Gifs !== "undefined"){ const g = Gifs.node(p.gif, {mine: p.author === Me.name}); if (g) out.push(g); }
     for (const id of ytIds(p.text)) out.push(ytCard(id));
     return out;
   }

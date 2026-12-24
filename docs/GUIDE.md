@@ -261,9 +261,10 @@ Make the account, then open the **Admin** panel (the shield button at the top) a
   unless you change it). A free key allows about 100 searches an hour for the whole server; GIPHY
   decides about bigger keys. **Privacy:** searches go from each device straight to GIPHY, and GIFs
   are shown from GIPHY, so GIPHY sees what's searched and people's internet addresses (GIPHY doesn't
-  allow GIFs to be copied onto your server). In Sol Light Locked, GIFs others send wait for a tap
-  before they load, unless someone turns on Settings › Chat › "Show GIFs straight away". Leave the
-  key empty to keep GIFs off.
+  allow GIFs to be copied onto your server). GIFs play as soon as they appear, in both editions
+  (Locked too), so GIPHY sees the internet address of every device that shows one. Anyone can turn
+  off Settings › Chat › "Show GIFs straight away" on their device; GIFs from others then wait for a
+  click. Leave the key empty to keep GIFs off.
 
 - **Intercom** (Settings › Intercom, on each device): hold the 📢 button at the top and talk, and it
   plays out loud on the devices of people in the rooms you pick who have it on. It works like an

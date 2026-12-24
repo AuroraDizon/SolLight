@@ -1050,7 +1050,7 @@ function msgNode(r, m, cont, hs, prof){
     for (const f of rest) box.append(fileChip(r, f));
     bubble.append(box);
   }
-  if (m.gif && typeof Gifs !== "undefined"){ const g = Gifs.node(m.gif); if (g) bubble.append(g); }
+  if (m.gif && typeof Gifs !== "undefined"){ const g = Gifs.node(m.gif, {mine}); if (g) bubble.append(g); }
   if (m.kind === "roll" && m.roll) bubble.append(rollNode(m));
   else if (m.text) bubble.append(el("div", {class:"text"}, linkify(m.text)));
   if (m.pv && m.pv.u) bubble.append(Links.card(r, m.pv));
@@ -1998,7 +1998,7 @@ function openSettings(tab){
         range("Text size", "size", 14, 24, 1),
         el("div", {class:"setrow"}, el("label", {}, "Notebook paper"), el("select", {onchange: e => set("paper", e.target.value)}, el("option", {value:"glass", selected: s.paper === "glass"}, "Glass"), el("option", {value:"parchment", selected: s.paper === "parchment"}, "Parchment")))),
       el("section", {}, el("h3", {}, "Chat"), toggle("Enter sends (Shift+Enter for a new line)", "enter"), toggle("Soft chime for new messages", "sound"),
-        typeof Gifs !== "undefined" && Gifs.on() ? el("div", {class:"setrow"}, el("label", {title: "GIFs load from GIPHY, which then sees this device's internet address"}, "Show GIFs straight away (off: each one waits for a tap, so GIPHY only sees the ones you open)"), el("input", {type:"checkbox", class:"switch", checked: Gifs.auto(), onchange: e => { localStorage.setItem("sl.gifauto", e.target.checked ? "1" : "0"); renderMessages(); }})) : null,
+        typeof Gifs !== "undefined" && Gifs.on() ? el("div", {class:"setrow"}, el("label", {title: "GIFs load from GIPHY, which then sees this device's internet address"}, "Show GIFs straight away (on: every GIF on screen loads from GIPHY, which sees this device's internet address; off: GIFs from others wait for a click, so GIPHY only sees the ones you open)"), el("input", {type:"checkbox", class:"switch", checked: Gifs.auto(), onchange: e => { localStorage.setItem("sl.gifauto", e.target.checked ? "1" : "0"); renderMessages(); }})) : null,
         el("div", {class:"setrow"}, el("label", {}, "Show the music I play in Sol Light in my status"), el("input", {type:"checkbox", class:"switch", checked: s.shareMusic !== false, onchange: e => { set("shareMusic", e.target.checked); checkActivity(false); }})),
         el("div", {class:"setrow"}, el("label", {}, Net.native() ? "Chat bubbles over videos (new messages pop up while you watch)" : "Chat over videos in big screen and full screen (bubbles and an answer box)"), el("input", {type:"checkbox", class:"switch", checked: localStorage.getItem("sl.wchat") === "1" || (localStorage.getItem("sl.wchat") === null && Net.native()), onchange: e => localStorage.setItem("sl.wchat", e.target.checked ? "1" : "0")})),
         el("div", {class:"setrow"}, el("label", {}, "Glow around the chat (and the room's tab) when a message arrives"), el("input", {type:"checkbox", class:"switch", checked: s.msgGlow !== false, onchange: e => set("msgGlow", e.target.checked)})),

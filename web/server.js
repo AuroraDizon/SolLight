@@ -3,7 +3,7 @@
    feedback, and the update check. */
 
 const APP_VERSION = "1.0.0";
-const APP_BUILD = "2026-12-24 11:49"; // set by tools/stamp.sh at each build, so two builds of 1.0.0 can be told apart
+const APP_BUILD = "2026-12-24 12:35"; // set by tools/stamp.sh at each build, so two builds of 1.0.0 can be told apart
 // the project's community chat, shown in Settings › Help and updates when set (forks: put your own, or "")
 const COMMUNITY_URL = "https://discord.gg/v7X4qz9tAx";
 // append, leaving out anything that's null or false
@@ -514,7 +514,7 @@ async function openAdmin(tab = "server"){
           " (an \"API\" key). A free key allows about 100 searches an hour for the whole server. Leave it empty to keep GIFs off."),
         el("p", {class: "note"}, st.edition === "open"
           ? "Privacy: searches go from each device straight to GIPHY, and every GIF shown is loaded from GIPHY, so GIPHY sees people's internet addresses and what they search for."
-          : "Privacy: GIFs come from GIPHY, outside your home network. Searches go from each device straight to GIPHY, which sees what's searched and the device's internet address. In Sol Light Locked, GIFs others send wait for a tap before loading, unless someone turns on Settings › Chat › \"Show GIFs straight away\"."),
+          : "Privacy: GIFs come from GIPHY, outside your home network, even in Sol Light Locked. Searches go from each device straight to GIPHY, and every GIF shown loads from GIPHY as soon as it appears, so GIPHY sees what's searched and people's internet addresses (not the messages). Anyone can make GIFs wait for a click in Settings › Chat › \"Show GIFs straight away\". Leave the key empty to keep GIPHY out entirely."),
         ...field("GIPHY API key", s.gifKey, v => s.gifKey = v.trim(), {maxlength: 100, placeholder: "empty: GIFs off", autocomplete: "off", spellcheck: "false"}),
         el("div", {class: "setrow"}, el("label", {}, "Most a GIF may be rated"), el("select", {onchange: e => s.gifRating = e.target.value},
           ...[["g", "G (everyone)"], ["pg", "PG"], ["pg-13", "PG-13"], ["r", "R"]].map(([v, l]) => el("option", {value: v, selected: (s.gifRating || "pg-13") === v}, l)))),

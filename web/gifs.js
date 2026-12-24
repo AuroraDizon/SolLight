@@ -4,8 +4,8 @@
    (never through the server), GIFs are shown from GIPHY's own addresses and never stored, results
    aren't reordered, and "Powered by GIPHY" shows where people search.
    Privacy: searching tells GIPHY what was searched, and showing a GIF fetches it from GIPHY, so
-   GIPHY sees the device's internet address. In Sol Light Locked, GIFs others send wait for a tap
-   unless Settings › Chat › "Show GIFs straight away" is on. */
+   GIPHY sees the device's internet address. GIFs play straight away in both editions; turning off
+   Settings › Chat › "Show GIFs straight away" makes GIFs from others wait for a click. */
 const Gifs = (() => {
   let conf = null, confAt = 0;
   const on = () => !!(Server.cfg && Server.cfg.gifs);
@@ -14,18 +14,24 @@ const Gifs = (() => {
     conf = await Server.api("/hub/gifs"); confAt = Date.now();
     return conf;
   }
-  // straight away, or after a tap (Locked: off unless turned on; open edition: on unless turned off)
-  const auto = () => { const v = localStorage.getItem("sl.gifauto"); return v === null ? Server.cfg?.edition !== "locked" : v === "1"; };
+  // straight away unless this device turned it off
+  const auto = () => { const v = localStorage.getItem("sl.gifauto"); return v !== "0"; };
   const okURL = u => typeof u === "string" && /^https:\/\/([a-z0-9-]+\.)*giphy\.com\//i.test(u);
 
   // one GIF from a message or post: {id, url, w, h, title}
-  function node(g, {small = false} = {}){
+  function node(g, {small = false, mine = false} = {}){
     if (!g || !okURL(g.url)) return null;
     const w = +g.w || 200, h = +g.h || 200, k = Math.min(1, (small ? 160 : 260) / h);
     const box = el("div", {class: "gif", style: `width:${Math.round(w * k)}px;aspect-ratio:${w}/${h}`});
-    const show = () => box.replaceChildren(el("img", {src: g.url, alt: g.title || "GIF", loading: "lazy", referrerpolicy: "no-referrer", draggable: "false"}), el("span", {class: "gif-via"}, "GIPHY"));
-    if (auto()) show();
-    else box.append(el("button", {class: "gif-wait", title: "Loads the GIF from GIPHY", onclick: e => { e.stopPropagation(); show(); }}, el("b", {}, "GIF"), el("small", {}, g.title ? g.title.slice(0, 60) : "Tap to show")));
+    const show = () => {
+      const im = el("img", {src: g.url, alt: g.title || "GIF", referrerpolicy: "no-referrer", draggable: "false"});
+      im.addEventListener("error", () => box.replaceChildren(el("div", {class: "gif-wait gif-bad"}, el("b", {}, "GIF"), el("small", {}, "GIPHY didn't send this one. It may have been taken down, or this device can't reach GIPHY."))));
+      box.replaceChildren(im, el("span", {class: "gif-via"}, "GIPHY"));
+    };
+    // your own GIFs always show: you picked them from GIPHY already
+    if (mine || auto()) show();
+    else box.append(el("button", {class: "gif-wait", title: "Loads the GIF from GIPHY. Settings › Chat › \"Show GIFs straight away\" skips this.", onclick: e => { e.stopPropagation(); show(); }},
+      el("b", {}, "▶ Click to show"), el("small", {}, g.title ? g.title.slice(0, 60) : "GIF")));
     return box;
   }
 
