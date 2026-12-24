@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/screenshots/logo.png" width="180" alt="Sol Light logo: a gold cross in a ring, over a starry night sky">
+</p>
+
 # Sol Light
 
 **A chat app you run yourself, for the people you choose.** One small server program on a computer
@@ -12,9 +16,21 @@ server, your rules.
 > edges, and please [report what you find](#reporting-problems). Back up your server's data folder
 > before updating.
 
-<!-- Screenshots: put pictures in docs/screenshots/ and show them here, for example:
-![Chat and Watch side by side](docs/screenshots/chat-watch.png)
--->
+![Four friends watching a film together in Sol Light, with the room's chat beside it](docs/screenshots/watch-together.jpg)
+
+## A look around
+
+| ![A room's chat beside a menu of films](docs/screenshots/chat-and-movies.jpg)<br>Chat and Watch, side by side | ![A shelf of book covers beside the book club's chat](docs/screenshots/read.jpg)<br>Read: your books and comics |
+|:---:|:---:|
+| ![A forum post with a picture of the planets lined up over a ridge](docs/screenshots/forum.jpg)<br>**Forum, for things worth keeping** | ![A shared notebook page with the music player open](docs/screenshots/notebook-and-music.jpg)<br>**Notebook and Music** |
+
+![The sign-in screen: the Sol Light logo over a starry sky](docs/screenshots/sign-in.jpg)
+
+On a phone:
+
+![Sol Light on a phone: signing in, chat, Watch and the forum](docs/screenshots/phones.jpg)
+
+<sub>The people, messages, films, music and artwork in these pictures are made up for the demo. The books are public-domain classics with covers drawn for it.</sub>
 
 ## Two editions in one program
 
