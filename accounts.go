@@ -38,10 +38,10 @@ import (
 // or "open" (Sol Light: the server gives out room access, reachable from the internet).
 var edition = "locked"
 
-const appVersion = "1.0.0"
+const appVersion = "1.0.1"
 
 // appBuild: when this server was built (tools/stamp.sh), shown in Settings next to the version
-const appBuild = "2026-12-24 12:35"
+const appBuild = "2026-12-24 12:57"
 
 var allFeatures = []string{"forum", "notebook", "journal", "watch", "read", "music", "board", "files",
 	"bookmarks", "split", "calls", "voice", "friends", "librarySharing", "linkPreviews", "feedback", "serverFiles", "terminal"}

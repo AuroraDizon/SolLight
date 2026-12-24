@@ -69,7 +69,7 @@ type Hub struct {
 var (
 	reRoom = regexp.MustCompile(`^[0-9a-f]{32}$`)
 	reBlob = regexp.MustCompile(`^[0-9a-f]{16}$`)
-	reKey  = regexp.MustCompile(`^[a-z]{1,8}(:[A-Za-z0-9 _.\-]{1,80}){0,2}$`)
+	reKey  = regexp.MustCompile(`^[a-z]{1,8}(:[A-Za-z0-9 _.\-]{1,80}){0,3}$`)
 )
 
 func newHub(dir string, maxMB int64) *Hub {

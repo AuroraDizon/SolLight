@@ -78,15 +78,17 @@ type DeskCfg struct {
 }
 
 type Desk struct {
-	mu     sync.Mutex
-	dir    string
-	cfg    DeskCfg
-	token  string
-	exe    string
-	uiLast time.Time
-	actMu  sync.Mutex
-	actAt  time.Time
-	actVal Activity
+	mu                 sync.Mutex
+	dir                string
+	cfg                DeskCfg
+	token              string
+	exe                string
+	uiLast             time.Time
+	updated, updFailed string // one-click updates: just updated to / went back from this version
+	updMarked          bool
+	actMu              sync.Mutex
+	actAt              time.Time
+	actVal             Activity
 }
 
 type Activity struct {
@@ -171,13 +173,20 @@ func (d *Desk) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	d.mu.Lock()
 	d.uiLast = time.Now()
+	if d.updated != "" && !d.updMarked { // the new version's window is open: tell the update watcher it worked
+		d.updMarked = true
+		os.WriteFile(filepath.Join(d.dir, "update-ok"), []byte(d.updated), 0600)
+	}
 	d.mu.Unlock()
 	switch {
+	case strings.HasPrefix(p, "/api/update/"):
+		d.serveUpdate(w, r, p)
 	case p == "/api/local/info":
 		d.mu.Lock()
 		out := map[string]any{"desktop": true, "keepRunning": d.cfg.KeepRunning, "startup": d.cfg.Startup,
 			"games": d.cfg.Games, "media": d.cfg.Media, "dataDir": d.dir, "protected": strings.HasPrefix(d.cfg.DeviceKey, "dpapi:") || dpapiAvailable(),
-			"activitySupported": activitySupported(), "elevated": isElevated(), "os": runtime.GOOS}
+			"activitySupported": activitySupported(), "elevated": isElevated(), "os": runtime.GOOS,
+			"updated": d.updated, "updateFailed": d.updFailed, "updateAsset": updateAsset()}
 		d.mu.Unlock()
 		jsonOut(w, 200, out)
 	case p == "/api/local/devicekey":
@@ -434,6 +443,12 @@ func main() {
 	bg := flag.Bool("background", false, "start without opening a window")
 	uiPort := flag.Int("ui-port", 0, "port for the window (this computer only)")
 	noWindow := flag.Bool("no-window", false, "never open a window (for testing)")
+	updWatch := flag.String("update-watch", "", "(used by one-click updates) start this new version, and go back if it doesn't open")
+	updPort := flag.Int("update-port", 0, "(used by one-click updates)")
+	updMark := flag.String("update-mark", "", "(used by one-click updates)")
+	updVer := flag.String("update-version", "", "(used by one-click updates)")
+	updated := flag.String("updated", "", "(used by one-click updates) this copy was just updated to this version")
+	updFailed := flag.String("update-failed", "", "(used by one-click updates) the update to this version didn't start")
 	takeover := flag.Bool("takeover", false, "wait for the copy already running to close, then take its place (used by \"open as administrator\")")
 	turnPort := flag.Int("turn-port", 3479, "server: port for the call relay (0 turns it off)")
 	var videoLibs, musicLibs libFlag
@@ -457,6 +472,10 @@ func main() {
 
 	if *version {
 		fmt.Println("Sol Light", appVersion)
+		return
+	}
+	if *updWatch != "" {
+		runUpdateWatch(*updWatch, *updPort, *updMark, *updVer, flag.Args())
 		return
 	}
 	if *ed == "open" || *ed == "sollight" {
@@ -507,7 +526,7 @@ func main() {
 		return
 	}
 
-	d := &Desk{dir: *dir}
+	d := &Desk{dir: *dir, updated: *updated, updFailed: *updFailed}
 	if d.dir == "" {
 		d.dir = defaultDir()
 	}

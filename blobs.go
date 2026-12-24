@@ -10,6 +10,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -118,10 +119,15 @@ func (h *Hub) update(w http.ResponseWriter, r *http.Request) {
 	}
 	defer resp.Body.Close()
 	var rel struct {
-		Tag  string `json:"tag_name"`
-		Name string `json:"name"`
-		URL  string `json:"html_url"`
-		Body string `json:"body"`
+		Tag    string `json:"tag_name"`
+		Name   string `json:"name"`
+		URL    string `json:"html_url"`
+		Body   string `json:"body"`
+		Assets []struct {
+			Name string `json:"name"`
+			URL  string `json:"browser_download_url"`
+			Size int64  `json:"size"`
+		} `json:"assets"`
 	}
 	if resp.StatusCode == 200 {
 		json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&rel)
@@ -129,9 +135,46 @@ func (h *Hub) update(w http.ResponseWriter, r *http.Request) {
 	out["latest"] = strings.TrimPrefix(rel.Tag, "v")
 	out["url"] = rel.URL
 	out["notes"] = trunc(rel.Body, 3000)
+	// one-click updates: the release's programs, and its signed list of them. The apps check the
+	// signature themselves, so the server only passes these on.
+	assets := map[string]map[string]any{}
+	for _, a := range rel.Assets {
+		if releaseURL(a.URL) {
+			assets[a.Name] = map[string]any{"url": a.URL, "size": a.Size}
+		}
+	}
+	out["assets"] = assets
+	if m, ok := assets["SolLight-update.json"]; ok {
+		if s, ok := assets["SolLight-update.json.sig"]; ok {
+			man, e1 := fetchSmall(m["url"].(string))
+			sig, e2 := fetchSmall(s["url"].(string))
+			if e1 == nil && e2 == nil {
+				out["manifest"], out["sig"] = string(man), strings.TrimSpace(string(sig))
+			}
+		}
+	}
 	out["newer"] = rel.Tag != "" && newerVersion(strings.TrimPrefix(rel.Tag, "v"), appVersion)
 	upd.at, upd.repo, upd.out = time.Now(), repo, out
 	jsonOut(w, 200, out)
+}
+
+// releaseURL: a file attached to a GitHub release (the only place updates come from)
+func releaseURL(u string) bool {
+	return strings.HasPrefix(u, "https://github.com/") && strings.Contains(u, "/releases/download/")
+}
+
+func fetchSmall(u string) ([]byte, error) {
+	req, _ := http.NewRequest("GET", u, nil)
+	req.Header.Set("User-Agent", "sollight-server/"+appVersion)
+	resp, err := (&http.Client{Timeout: 15 * time.Second}).Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return nil, fmt.Errorf("GitHub answered %d", resp.StatusCode)
+	}
+	return io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 }
 
 // newerVersion: is a (like "1.2.0") newer than b?

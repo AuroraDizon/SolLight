@@ -390,9 +390,78 @@ public class Main extends Activity {
         super.onPause();
     }
 
+    static final String INSTALL_DONE = "app.sollight.INSTALL_DONE";
+
+    void jsToast(String msg) {
+        final String js = "window.toast && toast(" + JSONObject.quote(msg) + ", 9000)";
+        if (web != null) web.post(new Runnable() { public void run() { web.evaluateJavascript(js, null); } });
+    }
+
+    void startUpdate(final String url, final String sha256, final String version) {
+        if (url == null || !url.startsWith("https://github.com/") || !url.contains("/releases/download/") || sha256 == null || !sha256.matches("[0-9a-f]{64}")) {
+            jsToast("That update can't be installed from here.");
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= 26) {
+            boolean ok = true;
+            try { ok = (Boolean) getPackageManager().getClass().getMethod("canRequestPackageInstalls").invoke(getPackageManager()); } catch (Exception ignored) { }
+            if (!ok) {
+                Toast.makeText(this, "Allow Sol Light to install updates, then press Update now again.", Toast.LENGTH_LONG).show();
+                try { startActivity(new Intent("android.settings.MANAGE_UNKNOWN_APP_SOURCES", Uri.parse("package:" + getPackageName()))); } catch (Exception ignored) { }
+                return;
+            }
+        }
+        Toast.makeText(this, "Downloading Sol Light " + version + "…", Toast.LENGTH_LONG).show();
+        new Thread(new Runnable() { public void run() {
+            android.content.pm.PackageInstaller pi = getPackageManager().getPackageInstaller();
+            int id = -1;
+            android.content.pm.PackageInstaller.Session ses = null;
+            try {
+                HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+                c.setInstanceFollowRedirects(true);
+                c.setConnectTimeout(20000); c.setReadTimeout(60000);
+                c.setRequestProperty("User-Agent", "sollight-android");
+                if (c.getResponseCode() != 200) throw new IOException("GitHub answered " + c.getResponseCode());
+                android.content.pm.PackageInstaller.SessionParams sp = new android.content.pm.PackageInstaller.SessionParams(android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+                sp.setAppPackageName(getPackageName());
+                id = pi.createSession(sp);
+                ses = pi.openSession(id);
+                java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+                InputStream in = c.getInputStream();
+                OutputStream out = ses.openWrite("SolLight.apk", 0, c.getContentLength() > 0 ? c.getContentLength() : -1);
+                byte[] buf = new byte[256 * 1024];
+                int n;
+                while ((n = in.read(buf)) > 0) { out.write(buf, 0, n); md.update(buf, 0, n); }
+                ses.fsync(out); out.close(); in.close();
+                StringBuilder hex = new StringBuilder();
+                for (byte b : md.digest()) hex.append(String.format("%02x", b));
+                if (!hex.toString().equals(sha256)) throw new IOException("the downloaded file isn't the one the release listed");
+                Intent done = new Intent(Main.this, Main.class).setAction(INSTALL_DONE);
+                int fl = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? 0x02000000 : 0); // FLAG_MUTABLE: the installer adds its answer
+                ses.commit(PendingIntent.getActivity(Main.this, 7, done, fl).getIntentSender());
+                ses.close();
+            } catch (Exception e) {
+                if (ses != null) { try { ses.abandon(); } catch (Exception ignored) { } }
+                jsToast("The update couldn't be downloaded: " + e.getMessage());
+            }
+        } }).start();
+    }
+
+    void installResult(Intent intent) {
+        int st = intent.getIntExtra(android.content.pm.PackageInstaller.EXTRA_STATUS, -999);
+        if (st == android.content.pm.PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            Intent ask = intent.getParcelableExtra(Intent.EXTRA_INTENT);
+            if (ask != null) { try { startActivity(ask); } catch (Exception e) { jsToast("Android didn't open its installer."); } }
+        } else if (st != android.content.pm.PackageInstaller.STATUS_SUCCESS) {
+            String m = intent.getStringExtra(android.content.pm.PackageInstaller.EXTRA_STATUS_MESSAGE);
+            jsToast("The update wasn't installed" + (m != null && !m.isEmpty() ? ": " + m : "") + ".");
+        }
+    }
+
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        if (intent != null && INSTALL_DONE.equals(intent.getAction())){ installResult(intent); return; }
         final String room = intent != null ? intent.getStringExtra("room") : null;
         pendingRoom = room;
         takeShareIntent(intent);
@@ -623,6 +692,14 @@ public class Main extends Activity {
         @JavascriptInterface
         public void notify(final String title, final String body) {
             runOnUiThread(new Runnable() { public void run() { showNotification(title, body); } });
+        }
+
+        /* one-click updates: the new APK from the GitHub release, checked against the release's list,
+           then Android's own installer asks. Android only installs it over this app if it's signed
+           with the same key. */
+        @JavascriptInterface
+        public void installUpdate(final String url, final String sha256, final String version) {
+            runOnUiThread(new Runnable() { public void run() { startUpdate(url, sha256, version); } });
         }
 
         /* big files (videos, books, comics) from the server: Android's own downloader, into Downloads/Sol Light */

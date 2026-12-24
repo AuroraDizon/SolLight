@@ -93,6 +93,87 @@ const sky = (() => {
   return {reset};
 })();
 
+/* ================================================================ sign-in sky
+   The screens before the app opens (signing in, after signing out, setting up, PIN) get their own
+   night: a milky way band, coloured stars and a slow meteor shower, with the logo in the middle.
+   It only runs while that screen is showing, and stands still for "reduce motion". */
+const gateSky = (() => {
+  const c = $("#gateSky"), g = c.getContext("2d"); let W = 0, H = 0, raf = 0, band = null, stars = [], falls = [], last = 0, on = false;
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const R = Math.random, TINTS = ["255,255,255", "255,244,220", "220,232,255", "255,226,180", "200,215,255"];
+  function paintBand(){
+    // the milky way: drawn once into its own canvas, a soft diagonal cloud dusted with tiny stars
+    const b = document.createElement("canvas"); b.width = W; b.height = H; const k = b.getContext("2d");
+    const ang = -0.5, cx = W * .5, cy = H * .45, len = Math.hypot(W, H);
+    k.translate(cx, cy); k.rotate(ang);
+    for (let i = 0; i < 90; i++){
+      const x = (R() - .5) * len, y = (R() - .5) * (R() * .28) * H, r = 40 + R() * 160;
+      const col = R() < .55 ? "150,160,220" : R() < .6 ? "200,150,90" : "170,120,200";
+      const grd = k.createRadialGradient(x, y, 0, x, y, r);
+      grd.addColorStop(0, `rgba(${col},${.05 + R() * .05})`); grd.addColorStop(1, `rgba(${col},0)`);
+      k.fillStyle = grd; k.beginPath(); k.arc(x, y, r, 0, 6.283); k.fill();
+    }
+    const dust = Math.round(W * H / 260);
+    for (let i = 0; i < dust; i++){
+      const x = (R() - .5) * len, y = ((R() + R() + R()) / 3 - .5) * H * .55;
+      k.fillStyle = `rgba(255,255,255,${.15 + R() * .45})`; k.fillRect(x, y, R() < .9 ? .7 : 1.2, R() < .9 ? .7 : 1.2);
+    }
+    // dark lanes through the middle of the band
+    for (let i = 0; i < 26; i++){
+      const x = (R() - .5) * len * .8, y = (R() - .5) * H * .05, r = 30 + R() * 90;
+      const grd = k.createRadialGradient(x, y, 0, x, y, r);
+      grd.addColorStop(0, "rgba(4,5,12,.22)"); grd.addColorStop(1, "rgba(4,5,12,0)");
+      k.fillStyle = grd; k.beginPath(); k.arc(x, y, r, 0, 6.283); k.fill();
+    }
+    return b;
+  }
+  function reset(){
+    const dpr = Math.min(devicePixelRatio || 1, 2); W = innerWidth; H = innerHeight;
+    c.width = W * dpr; c.height = H * dpr; g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    band = paintBand();
+    stars = Array.from({length: Math.round(W * H / 1900)}, () => ({x: R() * W, y: R() * H, r: R() ** 4 * 2.1 + .35, p: R() * 6.3, s: .3 + R() * 1.6, c: TINTS[(R() * TINTS.length) | 0]}));
+    falls = [];
+  }
+  function fall(){
+    // a falling star from the upper part of the sky, heading down and to one side
+    const dir = R() < .7 ? 1 : -1, sp = 5 + R() * 7;
+    return {x: dir > 0 ? R() * W * .7 : W * .3 + R() * W * .7, y: -20 + R() * H * .35, vx: dir * sp * (.55 + R() * .3), vy: sp * (.6 + R() * .3), life: 1, len: 10 + R() * 16, w: .8 + R() * 1.4};
+  }
+  function draw(t){
+    if (!on) return;
+    const dt = last ? Math.min(100, t - last) / (1000 / 60) : 1; last = t;
+    g.clearRect(0, 0, W, H); g.drawImage(band, 0, 0, W, H);
+    for (const st of stars){
+      const a = reduced ? .75 : .3 + .7 * (.5 + .5 * Math.sin(st.p + t / 1000 * st.s));
+      g.fillStyle = `rgba(${st.c},${a})`; g.beginPath(); g.arc(st.x, st.y, st.r, 0, 6.283); g.fill();
+      if (st.r > 1.4){ g.fillStyle = `rgba(${st.c},${a * .12})`; g.beginPath(); g.arc(st.x, st.y, st.r * 5, 0, 6.283); g.fill(); }
+      if (st.r > 2.2){
+        g.strokeStyle = `rgba(${st.c},${a * .35})`; g.lineWidth = .6; g.beginPath();
+        g.moveTo(st.x - st.r * 6, st.y); g.lineTo(st.x + st.r * 6, st.y); g.moveTo(st.x, st.y - st.r * 6); g.lineTo(st.x, st.y + st.r * 6); g.stroke();
+      }
+    }
+    if (reduced) return;
+    if (falls.length < 4 && R() < .018 * dt) falls.push(fall());
+    for (const f of falls){
+      const tx = f.x - f.vx * f.len, ty = f.y - f.vy * f.len;
+      const grd = g.createLinearGradient(f.x, f.y, tx, ty);
+      grd.addColorStop(0, `rgba(255,248,230,${f.life})`); grd.addColorStop(.25, `rgba(230,200,140,${f.life * .5})`); grd.addColorStop(1, "rgba(200,170,120,0)");
+      g.strokeStyle = grd; g.lineWidth = f.w; g.lineCap = "round"; g.beginPath(); g.moveTo(f.x, f.y); g.lineTo(tx, ty); g.stroke();
+      g.fillStyle = `rgba(255,250,240,${f.life * .9})`; g.beginPath(); g.arc(f.x, f.y, f.w * 1.1, 0, 6.283); g.fill();
+      g.fillStyle = `rgba(255,230,180,${f.life * .18})`; g.beginPath(); g.arc(f.x, f.y, f.w * 6, 0, 6.283); g.fill();
+      f.x += f.vx * dt; f.y += f.vy * dt; f.life -= .011 * dt;
+    }
+    falls = falls.filter(f => f.life > 0 && f.y < H + 60 && f.x > -60 && f.x < W + 60);
+    raf = requestAnimationFrame(draw);
+  }
+  function start(){ if (on) return; on = true; document.body.classList.add("gate-on"); reset(); last = 0; raf = requestAnimationFrame(draw); }
+  function stop(){ on = false; cancelAnimationFrame(raf); document.body.classList.remove("gate-on"); band = null; stars = []; falls = []; }
+  addEventListener("resize", () => { if (!on) return; clearTimeout(reset.t); reset.t = setTimeout(reset, 150); });
+  document.addEventListener("visibilitychange", () => { if (!on) return; cancelAnimationFrame(raf); if (!document.hidden){ last = 0; raf = requestAnimationFrame(draw); } });
+  new MutationObserver(() => $("#login").hidden ? stop() : start()).observe($("#login"), {attributes: true, attributeFilter: ["hidden"]});
+  return {start, stop};
+})();
+
 const OK_TAGS = new Set("P DIV BR B STRONG I EM U S STRIKE DEL H1 H2 H3 UL OL LI BLOCKQUOTE HR SPAN FONT IMG A PRE CODE SUB SUP".split(" "));
 const DROP_TAGS = new Set("SCRIPT STYLE IFRAME OBJECT EMBED SVG MATH TEMPLATE NOSCRIPT LINK META TITLE HEAD FORM INPUT BUTTON TEXTAREA SELECT".split(" "));
 const OK_STYLE = ["color","background-color","text-align","font-weight","font-style","text-decoration-line","text-decoration"];
@@ -556,7 +637,7 @@ async function startApp(){
   setInterval(checkActivity, 15000); checkActivity();
   Music.init(); Intercom.init(); Bookmarks.init(); Voice.init(); serverButtons();
   setInterval(() => Server.syncRooms(), 60000); setInterval(async () => { await Server.loadConfig(); serverButtons(); if (R()) roomLayout(R()); }, 5 * 60000);
-  setTimeout(() => Server.checkUpdate(false), 8000); setInterval(() => Server.checkUpdate(false), 12 * 3600000);
+  Updater.afterStart(); setTimeout(() => Server.checkUpdate(false), 8000); setInterval(() => Server.checkUpdate(false), 12 * 3600000);
   if (Server.cfg?.motd && localStorage.getItem("sl.motd") !== Server.cfg.motd){ localStorage.setItem("sl.motd", Server.cfg.motd); toast(Server.cfg.motd, 9000); }
   if (Device.desktop){ overlayReplies(); setInterval(overlayKeepSync, 1000); addEventListener("blur", () => setTimeout(overlayKeepSync, 100)); addEventListener("focus", overlayKeepSync); } MediaHub.load(); setInterval(() => MediaHub.load(), 10 * 60 * 1000);
 }
@@ -2081,7 +2162,9 @@ async function fillDevice(sec){
 
 addEventListener("beforeinstallprompt", e => { e.preventDefault(); S.installPrompt = e; });
 applyLook();
-boot().catch(e => { console.error(e); const b = gate("Something went wrong starting up."); b.append(el("p", {class:"err"}, e.message)); });
+// start once every script has loaded (server.js and the rest come after this file)
+const startBoot = () => boot().catch(e => { console.error(e); const b = gate("Something went wrong starting up."); b.append(el("p", {class:"err"}, e.message)); });
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", startBoot, {once: true}); else startBoot();
 
 /* Copying text out of Sol Light: give other programs (Word, email) the words and their formatting,
    not the app's look. Browsers otherwise copy the dark theme's white text and glass background,

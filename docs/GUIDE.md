@@ -39,6 +39,7 @@ Everything on a release page:
 | `SolLight.exe` | The Windows app |
 | `SolLight-linux.tar.gz` | The Linux app |
 | `SolLight.apk` | The Android app |
+| `SolLight-update.json`, `SolLight-update.json.sig` | The signed list of programs, for one-click updates in the apps |
 
 The Linux server program and the Linux app are the same file: run with `--server` it's the server.
 
@@ -584,6 +585,24 @@ data folder, not in the program files. When a new release is out, the server tel
 apps show a note.
 
 **Update the server first, then the apps.**
+
+### One-click updates in the apps (from 1.0.1)
+
+When the note says a new version is out, press **Update now**:
+
+- **Windows and Linux app:** Sol Light downloads the new version and checks that it's genuine: the
+  release's list of programs must be signed with the project's update key, and the file must match
+  that list. Press **Install now**, and Sol Light closes, swaps itself for the new version and opens
+  again. The old version is kept beside it as `SolLight.exe.old` (Linux: `sollight.old`); if the new one
+  doesn't open within 90 seconds, the old one is put back and opened instead. This needs Sol Light to
+  be in a folder it may change (your own folder, not Program Files); otherwise use the release page.
+- **Android app:** the new app is downloaded, then Android asks you to install it. The first time,
+  Android asks you to allow Sol Light to install apps. Android only installs it over Sol Light if it's
+  signed with the same key, so your data stays.
+
+The server is still updated by hand, as below. Anyone making their own copy of Sol Light signs their
+releases with their own key (`go run ./tools/signrelease -newkey update.key`, then put its public key in
+`update.go`); without one, the apps only offer the release page.
 
 ### Updating a Windows server
 

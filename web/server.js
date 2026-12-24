@@ -2,8 +2,8 @@
 /* Sol Light: your account on the server, the admin panel, friends and profiles,
    feedback, and the update check. */
 
-const APP_VERSION = "1.0.0";
-const APP_BUILD = "2026-12-24 12:35"; // set by tools/stamp.sh at each build, so two builds of 1.0.0 can be told apart
+const APP_VERSION = "1.0.1";
+const APP_BUILD = "2026-12-24 12:57"; // set by tools/stamp.sh at each build, so two builds of 1.0.0 can be told apart
 // the project's community chat, shown in Settings › Help and updates when set (forks: put your own, or "")
 const COMMUNITY_URL = "https://discord.gg/v7X4qz9tAx";
 // append, leaving out anything that's null or false
@@ -151,11 +151,67 @@ const Server = {
     if (appNewer){
       if (loud || localStorage.getItem("sl.updSeen") !== j.latest){
         localStorage.setItem("sl.updSeen", j.latest);
-        modal("Sol Light " + j.latest + " is out", body => put(body, 
+        const page = () => Links.open ? Links.open(j.url) : window.open(j.url, "_blank", "noopener");
+        const one = Updater.can(j);
+        modal("Sol Light " + j.latest + " is out", body => put(body,
           el("p", {}, `You have ${APP_VERSION}.`), j.notes ? el("pre", {class: "notes-pre"}, j.notes) : null,
-          j.url ? el("div", {class: "setrow"}, el("button", {class: "btn primary", onclick: () => Links.open ? Links.open(j.url) : window.open(j.url, "_blank", "noopener")}, "Get it")) : null));
+          el("div", {class: "setrow", style: "justify-content:flex-end;gap:8px"},
+            j.url ? el("button", {class: one ? "btn" : "btn primary", onclick: page}, one ? "See the release page" : "Get it") : null,
+            one ? el("button", {class: "btn primary", onclick: e => Updater.run(j, e.currentTarget)}, "Update now") : null),
+          one ? el("p", {class: "note"}, Device.app
+            ? "Downloads the new app, then Android asks you to install it. Your rooms and settings stay."
+            : "Downloads the new version and checks it's genuine. Then Sol Light closes, swaps itself for the new one and opens again. Your rooms and settings stay, and if the new version doesn't start, the old one comes back.") : null));
       }
     } else if (loud) toast(j.repo ? `Sol Light ${APP_VERSION} is the newest version.` : "Updates aren't set up on this server yet (Admin › Server › Project on GitHub).", 5000);
+  },
+};
+
+/* one-click updates. The desktop app (Windows, Linux) downloads and checks the release's signed
+   list itself (update.go). The Android app downloads the APK and hands it to Android's installer,
+   which only accepts it if it's signed with the same key as the installed app. */
+const Updater = {
+  manifest(j){ try { return JSON.parse(j.manifest || ""); } catch { return null; } },
+  can(j){
+    const m = this.manifest(j); if (!m || !j.sig || !m.files) return false;
+    const name = Device.info?.updateAsset;
+    if (Device.desktop) return !!name && !!m.files[name] && !!(j.assets || {})[name];
+    if (Device.app) return typeof SolLightAndroid !== "undefined" && !!SolLightAndroid.installUpdate && !!m.files["SolLight.apk"] && !!(j.assets || {})["SolLight.apk"];
+    return false;
+  },
+  async run(j, btn){
+    if (Device.app){
+      const m = this.manifest(j);
+      SolLightAndroid.installUpdate(j.assets["SolLight.apk"].url, m.files["SolLight.apk"], m.version);
+      btn.disabled = true; btn.textContent = "Downloading…";
+      return;
+    }
+    const post = (u, b) => fetch(u, {method: "POST", credentials: "same-origin", headers: {"Content-Type": "application/json"}, body: JSON.stringify(b || {})})
+      .then(async r => { const x = await r.json().catch(() => ({})); if (!r.ok) throw new Error(x.error || "Something went wrong."); return x; });
+    btn.disabled = true; btn.textContent = "Downloading…";
+    try { await post("/api/update/start", {manifest: j.manifest, sig: j.sig, assets: j.assets}); }
+    catch (e){ btn.disabled = false; btn.textContent = "Update now"; toast(e.message, 8000); return; }
+    const tick = async () => {
+      let st; try { st = await (await fetch("/api/update/status", {credentials: "same-origin"})).json(); } catch { return setTimeout(tick, 1500); }
+      if (st.stage === "download"){
+        btn.textContent = st.total > 0 ? `Downloading… ${Math.round(st.done / st.total * 100)}%` : "Downloading…";
+        return setTimeout(tick, 700);
+      }
+      if (st.stage === "error"){ btn.disabled = false; btn.textContent = "Update now"; toast(st.error, 9000); return; }
+      if (st.stage === "ready"){
+        btn.textContent = "Downloaded";
+        if (await ask(`Sol Light ${st.version} is downloaded and checked. Install it now? Sol Light will close and open again in a few seconds.`, "Install now", "Later", "Install the update?")){
+          try { await post("/api/update/apply"); toast("Installing… Sol Light will open again in a moment.", 10000); }
+          catch (e){ toast(e.message, 9000); btn.disabled = false; btn.textContent = "Update now"; }
+        } else { btn.disabled = false; btn.textContent = "Install now"; btn.onclick = async () => { btn.disabled = true; try { await post("/api/update/apply"); toast("Installing… Sol Light will open again in a moment.", 10000); } catch (e){ toast(e.message, 9000); btn.disabled = false; } }; }
+      }
+    };
+    tick();
+  },
+  // after a restart: say how it went
+  afterStart(){
+    if (!Device.desktop) return;
+    if (Device.info.updated) toast(`Updated to Sol Light ${Device.info.updated}.`, 6000);
+    else if (Device.info.updateFailed) modal("The update didn't start", b => put(b, el("p", {}, `Sol Light ${Device.info.updateFailed} didn't open properly, so Sol Light went back to ${APP_VERSION}. Please report it (Settings › Help and updates), or get the new version from the release page.`)));
   },
 };
 
