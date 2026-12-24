@@ -4,9 +4,8 @@
 
 # Sol Light
 
-**A chat app you run yourself, for the people you choose.** One small server program on a computer
-at home (or a rented server) holds everything. People use the Windows app, the Linux app, the
-Android app, or any web browser.
+**Welcome to Sol Light an all-in-one multimedia chat system.** One small server program on a computer
+at home (or a rented server) holds everything. There are apps available for Windows, Android, Linux, and functional through web browsers.
 
 Chat, a forum, notebooks and journals sit next to your own film, music, comic and book collection,
 so you can watch, listen and read together. No company accounts, no ads and no tracking. Your
@@ -30,7 +29,7 @@ On a phone:
 
 ![Sol Light on a phone: signing in, chat, Watch and the forum](docs/screenshots/phones.jpg)
 
-<sub>The people, messages, films, music and artwork in these pictures are made up for the demo. The books are public-domain classics with covers drawn for it.</sub>
+<sub>People, messages, films, music and artwork in these pictures are made up for the demo. The books are public-domain classics with covers drawn for it.</sub>
 
 ## Two editions in one program
 
