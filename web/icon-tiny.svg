@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <title>Sol Light</title>
+  <defs>
+    <linearGradient id="gold" gradientUnits="userSpaceOnUse" x1="40" y1="20" x2="470" y2="500">
+      <stop offset="0" stop-color="#cf9a4e"/><stop offset="0.28" stop-color="#8a5520"/>
+      <stop offset="0.5" stop-color="#b67d36"/><stop offset="0.75" stop-color="#633a12"/>
+      <stop offset="1" stop-color="#94602a"/>
+    </linearGradient>
+    <linearGradient id="silver" gradientUnits="userSpaceOnUse" x1="80" y1="60" x2="440" y2="460">
+      <stop offset="0" stop-color="#e4e6e9"/><stop offset="0.3" stop-color="#a9aeb5"/>
+      <stop offset="0.52" stop-color="#d3d6da"/><stop offset="0.78" stop-color="#8a9098"/>
+      <stop offset="1" stop-color="#bfc3c8"/>
+    </linearGradient>
+    <radialGradient id="sheen" gradientUnits="userSpaceOnUse" cx="180" cy="150" r="380">
+      <stop offset="0" stop-color="#fff6e0" stop-opacity="0.35"/><stop offset="0.55" stop-color="#fff6e0" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="vignette" gradientUnits="userSpaceOnUse" cx="256" cy="256" r="256">
+      <stop offset="0.8" stop-color="#1c0e02" stop-opacity="0"/><stop offset="1" stop-color="#1c0e02" stop-opacity="0.45"/>
+    </radialGradient>
+    <radialGradient id="night" gradientUnits="userSpaceOnUse" cx="220" cy="200" r="260">
+      <stop offset="0" stop-color="#1b1d22"/><stop offset="1" stop-color="#050506"/>
+    </radialGradient>
+  </defs>
+  <circle cx="256" cy="256" r="254" fill="#5e3a12"/>
+  <circle cx="256" cy="256" r="236.00" fill="url(#gold)"/>
+  <circle cx="256" cy="256" r="205.32" fill="url(#night)"/>
+  
+  <g fill="url(#gold)"><circle cx="256" cy="256" r="103.84" fill="none" stroke="url(#gold)" stroke-width="17.70"/>
+  <rect x="218.24" y="36.52" width="75.52" height="438.96"/><rect x="36.52" y="218.24" width="438.96" height="75.52"/></g>
+</svg>

@@ -1,0 +1,5 @@
+pdf.js (pdfjs-dist 4.10.38): Apache License 2.0, Mozilla Foundation
+epub.js 0.3.93: BSD 2-Clause, FuturePress
+JSZip 3.10.1: MIT or GPLv3, Stuart Knightley and contributors
+xterm.js 6.0.0 with addon-fit and addon-web-links: MIT, The xterm.js authors (vendor/xterm/LICENSE.txt)
+html2canvas 1.4.1: MIT, Niklas von Hertzen (used for the bug report screenshot of the app window)

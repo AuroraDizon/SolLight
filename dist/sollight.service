@@ -1,0 +1,22 @@
+# Sol Light Locked server (end-to-end encrypted; answers on the home network and Tailscale only).
+# Install steps: docs/GUIDE.md, "Linux server".
+# Media folders are added in the app: Admin (shield button) > Media folders. The "sollight" user
+# needs permission to read them (see the guide). For folders people may upload into, add the
+# folder to ReadWritePaths below, then: sudo systemctl daemon-reload && sudo systemctl restart sollight
+[Unit]
+Description=Sol Light server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=sollight
+ExecStart=/usr/local/bin/sollight --server --edition locked --listen 0.0.0.0:47901 --data /var/lib/sollight
+Restart=on-failure
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/lib/sollight
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

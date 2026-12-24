@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Sol Light
+Comment=Chat, notebooks, journals and shared libraries with the people you choose
+Exec=sollight
+Icon=sol-light
+Terminal=false
+Categories=Network;Chat;InstantMessaging;
+StartupWMClass=sollight

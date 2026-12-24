@@ -1,0 +1,25 @@
+# Sol Light server (the easy edition: reachable from the internet with automatic HTTPS).
+# Install steps: docs/GUIDE.md, "Linux server".
+# Before starting: point a domain name at this server, forward ports 80 and 443 (TCP) and
+# 3479 (TCP and UDP) on your router to it, and change chat.example.com below to your domain.
+# Until then it runs without https, for the home network only, on port 47901.
+# Media folders are added in the app: Admin (shield button) > Media folders. For folders people
+# may upload into, add the folder to ReadWritePaths below.
+[Unit]
+Description=Sol Light server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=sollight
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+ExecStart=/usr/local/bin/sollight --server --edition open --listen 0.0.0.0:47901 --domain chat.example.com --data /var/lib/sollight
+Restart=on-failure
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/lib/sollight
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

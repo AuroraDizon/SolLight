@@ -1,0 +1,11 @@
+/sollight
+/sollight-*
+*.exe
+/android/out/
+/android/gen/
+/android/obj/
+/android/assets/
+/android/key.jks
+/android/key.pass
+/android/javac.log
+/build/
