@@ -3,7 +3,7 @@
    status updates, in time order, with hearts and comments. Locked like everything else in the room.
    Records:  fp:<id> a post · fc:<id> a comment (post = the post's id) · fh:<post>.<pid> a heart */
 const Forum = (() => {
-  let newest = localStorage.getItem("sl.forum.order") !== "old", shown = 25, mode = "post", pending = [], posting = false;
+  let newest = localStorage.getItem("sl.forum.order") !== "old", shown = 25, mode = "post", pending = [], pendingGif = null, posting = false;
   const open = new Set(); // posts with their comments showing
   const view = () => $("#forumView");
   const visible = () => { const v = view(); return v && !v.hidden && v.offsetParent !== null; };
@@ -34,7 +34,7 @@ const Forum = (() => {
   /* ---- writing */
   async function submit(box){
     const r = R(), text = box.value.trim();
-    if (posting || (!text && !pending.length)) return;
+    if (posting || (!text && !pending.length && !pendingGif)) return;
     if (mode === "status" && !text) return toast("Write your status first.");
     posting = true; draw();
     try {
@@ -47,11 +47,11 @@ const Forum = (() => {
       }
       showProgress("", -1);
       const id = randHex(10);
-      await Sync.put(r, "fp:" + id, {id, author: Me.name, pid: Me.pid, kind: mode, text: text.slice(0, mode === "status" ? 200 : 20000), attachments: atts, ts: Date.now() / 1000});
+      await Sync.put(r, "fp:" + id, {id, author: Me.name, pid: Me.pid, kind: mode, text: text.slice(0, mode === "status" ? 200 : 20000), attachments: atts, ...(pendingGif && mode === "post" ? {gif: pendingGif} : {}), ts: Date.now() / 1000});
       if (mode === "status"){ // a status update is also your status at the top
         Me.status = {emoji: Me.status?.emoji || "", text: text.slice(0, 80)}; await Me.save(); await Me.publishAll(); renderMeBtn();
       }
-      box.value = ""; pending = []; mode = "post"; localStorage.removeItem("sl.forum.draft." + r.id);
+      box.value = ""; pending = []; pendingGif = null; mode = "post"; localStorage.removeItem("sl.forum.draft." + r.id);
       markSeen(r);
     } catch (e){ showProgress("", -1); toast(e.message || "Couldn't post that.", 6000); }
     posting = false; draw();
@@ -72,8 +72,11 @@ const Forum = (() => {
       box,
       pending.length ? el("div", {class: "fo-pending"}, ...pending.map((f, i) => el("span", {class: "fo-chip"}, /^video/.test(f.type) ? "🎞 " : "🖼 ", f.name,
         el("button", {class: "btn icon", "aria-label": "Remove " + f.name, onclick: () => { pending.splice(i, 1); draw(); }}, "✕")))) : null,
+      pendingGif && mode === "post" ? el("div", {class: "fo-pending"}, el("span", {class: "fo-chip"}, "GIF ", pendingGif.title || "",
+        el("button", {class: "btn icon", "aria-label": "Remove the GIF", onclick: () => { pendingGif = null; draw(); }}, "✕"))) : null,
       el("div", {class: "fo-row"},
         mode === "post" ? el("button", {class: "btn", title: "Add pictures or videos", onclick: () => pick.click()}, icon("image"), "Photo / video") : null,
+        mode === "post" && typeof Gifs !== "undefined" ? Gifs.button(g => { pendingGif = g; draw(); }) : null,
         mode === "post" ? el("small", {class: "note"}, "Paste a YouTube link to show the video.") : el("small", {class: "note"}, "Short and sweet: one line."),
         el("span", {style: "flex:1"}),
         el("button", {class: "btn primary", disabled: posting, onclick: () => submit(liveBox() || box)}, posting ? "Posting…" : mode === "status" ? "Update status" : "Post")),
@@ -124,6 +127,7 @@ const Forum = (() => {
       } else { whenSeen(v, load); out.push(v); }
     }
     for (const f of other) out.push(fileChip(r, f));
+    if (p.gif && typeof Gifs !== "undefined"){ const g = Gifs.node(p.gif); if (g) out.push(g); }
     for (const id of ytIds(p.text)) out.push(ytCard(id));
     return out;
   }
@@ -148,7 +152,7 @@ const Forum = (() => {
         el("small", {title: fullTime(p.ts)}, ago(p.ts))),
       mine || Server.isMod() ? el("button", {class: "btn icon", title: mine ? "Delete this post" : "Remove this post (moderators and admins)", "aria-label": "Delete this post", onclick: async () => {
         if (!await ask(mine ? "Delete this post? Its comments go too." : `Remove ${p.author}'s post for everyone? Its comments go too.`, mine ? "Delete" : "Remove", "Keep it", mine ? "Delete post" : "Remove post")) return;
-        await Sync.put(r, "fp:" + p.id, {...p, deleted: true, text: "", attachments: [], ...(mine ? {} : {removedBy: Me.name})}); draw(); }}, icon("trash")) : null);
+        await Sync.put(r, "fp:" + p.id, {...p, deleted: true, text: "", attachments: [], gif: null, ...(mine ? {} : {removedBy: Me.name})}); draw(); }}, icon("trash")) : null);
     const txt = textOf(p);
     const body = p.kind === "status"
       ? el("p", {class: "fo-status"}, "“", txt, "”")
@@ -163,7 +167,7 @@ const Forum = (() => {
           el("div", {}, cardName(cp), el("small", {title: fullTime(c.ts)}, " · " + ago(c.ts)), el("div", {}, linkify(c.text)), ...media(r, c)),
           c.author === Me.name || Server.isMod() ? el("button", {class: "btn icon", "aria-label": "Delete comment", title: c.author === Me.name ? "Delete comment" : "Remove this comment (moderators and admins)", onclick: async () => {
             if (c.author !== Me.name && !await ask(`Remove ${c.author}'s comment for everyone?`, "Remove", "Keep it", "Remove comment")) return;
-            await Sync.put(r, "fc:" + c.id, {...c, deleted: true, text: "", attachments: [], ...(c.author === Me.name ? {} : {removedBy: Me.name})}); draw(); }}, "✕") : null); }),
+            await Sync.put(r, "fc:" + c.id, {...c, deleted: true, text: "", attachments: [], gif: null, ...(c.author === Me.name ? {} : {removedBy: Me.name})}); draw(); }}, "✕") : null); }),
       (() => { const inp = el("input", {class: "field", placeholder: "Write a comment… (or paste a picture)", maxlength: 4000,
           onkeydown: async e => { if (e.key !== "Enter" || !inp.value.trim()) return; e.preventDefault();
             const id = randHex(10); await Sync.put(r, "fc:" + id, {id, post: p.id, author: Me.name, text: inp.value.trim(), ts: Date.now() / 1000}); inp.value = ""; draw(); setTimeout(() => view().querySelector(`[data-post="${p.id}"] .fo-thread input`)?.focus(), 30); }});
@@ -180,7 +184,12 @@ const Forum = (() => {
         inp.addEventListener("paste", e => { const fs = clipFiles(e.clipboardData); if (fs.length){ e.preventDefault(); withPics(fs); } });
         inp.addEventListener("dragover", e => { if ([...(e.dataTransfer?.types || [])].includes("Files")){ e.preventDefault(); e.dataTransfer.dropEffect = "copy"; } });
         inp.addEventListener("drop", e => { const all = [...(e.dataTransfer?.files || [])]; if (!all.length) return; e.preventDefault(); e.stopPropagation(); const fs = all.filter(f => /^(image|video)\//.test(f.type)); fs.length ? withPics(fs) : toast("Only pictures and videos can go in a comment."); });
-        return inp; })()) : null;
+        const gifBtn = typeof Gifs !== "undefined" ? Gifs.button(async g => {
+          const id = randHex(10);
+          try { await Sync.put(r, "fc:" + id, {id, post: p.id, author: Me.name, text: inp.value.trim(), gif: g, attachments: [], ts: Date.now() / 1000}); inp.value = ""; draw(); }
+          catch (e){ toast(e.message || "Couldn't add that.", 6000); }
+        }) : null;
+        return gifBtn ? el("div", {class: "fo-crow"}, inp, gifBtn) : inp; })()) : null;
     return el("article", {class: "fo-post glass" + (p.kind === "status" ? " status" : ""), "data-post": p.id}, head, body, ...(p.kind === "status" ? [] : media(r, p)), actions, thread);
   }
 

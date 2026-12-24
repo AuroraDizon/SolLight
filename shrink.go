@@ -750,7 +750,7 @@ func (e *shrinkEngine) decide(id, choice string) error {
 				final = it.NewName
 			}
 		} else {
-			if err := it.srv.op(map[string]any{"action": "delete", "path": it.srvP, "names": []string{it.Name}}); err != nil {
+			if err := it.srv.op(map[string]any{"action": "delete", "forever": true, "path": it.srvP, "names": []string{it.Name}}); err != nil {
 				return fmt.Errorf("couldn't delete the original: %v", err)
 			}
 			if have, _ := it.srv.names(it.srvP); containsFold(have, final) {
@@ -766,7 +766,7 @@ func (e *shrinkEngine) decide(id, choice string) error {
 	case "discard":
 		if it.srv == nil {
 			os.Remove(filepath.Join(it.dir, it.NewName))
-		} else if err := it.srv.op(map[string]any{"action": "delete", "path": it.srvP, "names": []string{it.NewName}}); err != nil {
+		} else if err := it.srv.op(map[string]any{"action": "delete", "forever": true, "path": it.srvP, "names": []string{it.NewName}}); err != nil {
 			return err
 		}
 		e.set(it, func() { it.State = "discarded" })

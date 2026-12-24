@@ -1686,7 +1686,7 @@ const Watch = (() => {
     if (!showing) return;
     const box = w.querySelector(".w-bubbles"); if (!box) return;
     const prof = room.profiles().find(x => x.name === m.author);
-    const text = (m.text || (m.attachments?.length ? "sent something" : ""));
+    const text = (m.text || (m.gif ? "GIF" : m.attachments?.length ? "sent something" : ""));
     if (!text) return;
     const b = el("div", {class: "w-bubble" + (m.author === Me.name ? " mine" : "")}, avatarEl(prof || {name: m.author}, {size: "sm"}),
       el("div", {}, el("b", {}, m.author === Me.name ? "You" : m.author), el("span", {}, text.length > 220 ? text.slice(0, 220) + "…" : text)));

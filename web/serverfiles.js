@@ -171,6 +171,7 @@ const ServerFiles = (() => {
       admin && srvOK ? el("button", {class: "btn", onclick: () => openAdmin("sfolders")}, "Server folders…") : null,
       Device.desktop ? el("button", {class: "btn", title: "Pick which folders on this PC show here (only you, on this PC)", onclick: pcFolders}, "💻 This PC's folders…") : null,
       Device.desktop && Device.info.elevated && Device.info.os === "windows" ? el("span", {class: "fm-admin", title: "Sol Light is running with administrator rights on this PC"}, "🛡 Administrator") : null,
+      admin && srvOK || Device.desktop && Device.info?.os !== "windows" && places.some(x => isPC(x.root)) ? el("button", {class: "btn", title: "Deleted files: put them back within 30 days", onclick: trash}, "🗑 Trash") : null,
       shrinkAt.length ? el("button", {class: "btn", title: "Videos being made smaller, or waiting for your choice", onclick: () => Shrink.panel(shrinkAt[0])}, "🗜 Conversions") : null,
       typeof BugReport !== "undefined" ? el("button", {class: "btn", title: "Report a bug (Ctrl+Shift+B)", onclick: () => BugReport.open()}, "🐞 Report a bug") : null,
       el("button", {class: "btn icon", "aria-label": "Close", onclick: close}, icon("x")));
@@ -537,6 +538,46 @@ const ServerFiles = (() => {
     else toast(what === "copy" ? "Copied." : "Moved.");
     p.sel.clear(); reloadBoth();
   }
+  /* ---- 🗑 Trash: what was deleted on the server (and, outside Windows, on this PC), for 30 days */
+  async function trash(){
+    const stores = [];
+    if (admin && srvOK) stores.push({name: "On the server", q: {}});
+    if (Device.desktop && Device.info?.os !== "windows" && places.some(x => isPC(x.root))) stores.push({name: "On this PC", q: {pc: 1}});
+    modal("Trash", async body => {
+      const fill = async () => {
+        const parts = [];
+        for (const st of stores){
+          let j; try { j = await api("trash", st.q); } catch (e){ parts.push(el("p", {class: "note"}, st.name + ": " + e.message)); continue; }
+          const items = j.items || [], picked = new Set();
+          const act = async (action, ids) => {
+            try {
+              const r = await api("trash", st.q, {action, ids});
+              if (r.failed?.length) toast(r.failed.join("\n"), 9000);
+              else toast(action === "restore" ? "Put back: " + r.done.join(", ") : "Deleted for good.");
+            } catch (e){ toast(e.message, 6000); }
+            reloadBoth(); fill();
+          };
+          const left = x => { const d = Math.max(0, Math.ceil((x.expire - Date.now() / 1000) / 86400)); return d <= 1 ? "goes for good within a day" : `goes for good in ${d} days`; };
+          parts.push(el("section", {},
+            stores.length > 1 ? el("h3", {}, st.name) : null,
+            items.length ? el("p", {class: "note"}, `${items.length} ${items.length === 1 ? "thing" : "things"}, ${fmtSize(j.total || 0)}. Things stay here ${j.days || 30} days, then go for good.`) : el("p", {class: "note"}, "Nothing in the Trash."),
+            ...items.map(x => el("div", {class: "trash-row"},
+              el("input", {type: "checkbox", "aria-label": "Pick " + x.name, onchange: e => { e.target.checked ? picked.add(x.id) : picked.delete(x.id); }}),
+              el("span", {class: "trash-what"}, el("b", {}, (x.dir ? "📁 " : "") + x.name),
+                el("small", {class: "note", title: x.from}, ` from ${x.root || "?"} · ${x.dir ? "" : fmtSize(x.size) + " · "}deleted ${new Date(x.at * 1000).toLocaleString()} · ${left(x)}`)),
+              el("button", {class: "btn", onclick: () => act("restore", [x.id])}, "↶ Put back"))),
+            items.length ? el("div", {class: "setrow", style: "gap:8px;flex-wrap:wrap"},
+              el("button", {class: "btn", onclick: () => picked.size ? act("restore", [...picked]) : toast("Tick some first.")}, "↶ Put back the ticked ones"),
+              el("button", {class: "btn danger", onclick: async () => { if (!picked.size) return toast("Tick some first."); if (await ask(`Delete ${picked.size} for good? That can't be undone.`, "Delete for good", "Keep", "Delete for good")) act("delete", [...picked]); }}, "Delete the ticked ones for good"),
+              el("button", {class: "btn danger", onclick: async () => { if (await ask(`Empty the Trash? All ${items.length} go for good, which frees ${fmtSize(j.total || 0)}. That can't be undone.`, "Empty it", "Keep", "Empty it")) act("empty", []); }}, "Empty the Trash")) : null));
+        }
+        if (Device.desktop && Device.info?.os === "windows") parts.push(el("p", {class: "note"}, "Things deleted from this PC's folders are in the Windows Recycle Bin."));
+        body.replaceChildren(...parts);
+      };
+      body.replaceChildren(el("p", {class: "note"}, "One moment…"));
+      fill();
+    }, {wide: true});
+  }
   async function mkdir(p){
     const n = await askText("New folder", "", "Folder name"); if (!n) return;
     try { await op({action: "mkdir", root: p.root, path: p.path, name: n}); } catch (e){ toast(e.message, 6000); }
@@ -546,8 +587,17 @@ const ServerFiles = (() => {
     const t = targets(p); if (!t.length) return;
     const dirs = t.filter(e => e.dir).length;
     const what = t.length === 1 ? `"${t[0].name}"${dirs ? " and everything inside it" : ""}` : `these ${t.length} items${dirs ? " (folders with everything inside them)" : ""}`;
-    if (!await ask(`Delete ${what} from ${isPC(p.root) ? "this PC (it doesn't go to the Recycle Bin)" : "the server"}? This can't be undone.`, "Delete", "Keep", "Delete")) return;
-    try { await op({action: "delete", root: p.root, path: p.path, names: t.map(e => e.name)}); toast("Deleted."); } catch (e){ toast(e.message, 6000); }
+    const bin = isPC(p.root) && Device.info?.os === "windows" ? "the Recycle Bin" : "the Trash";
+    const back = isPC(p.root) && Device.info?.os === "windows" ? "You can put it back from the Recycle Bin on this PC." : "You can put it back from 🗑 Trash (at the top) for 30 days.";
+    if (!await ask(`Move ${what} to ${bin}? ${back}`, "Delete", "Keep", "Delete")) return;
+    const b = {action: "delete", root: p.root, path: p.path, names: t.map(e => e.name)};
+    try { const j = await op(b); toast(j.where === "recycle" ? "Moved to the Recycle Bin." : "Moved to the Trash. 🗑 Trash puts it back."); }
+    catch (e){
+      if (/^notrash:/.test(e.message)){
+        if (await ask(`"${e.message.slice(8)}" couldn't go to the Trash here. Delete it for good instead? That can't be undone.`, "Delete for good", "Keep", "Delete for good"))
+          try { await op({...b, forever: true}); toast("Deleted for good."); } catch (e2){ toast(e2.message, 6000); }
+      } else toast(e.message, 6000);
+    }
     p.sel.clear(); reloadBoth();
   }
   function upload(p){ if (!admin && !isPC(p.root)) return onlyAdmins();

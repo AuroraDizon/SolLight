@@ -128,6 +128,8 @@ const Device = {
     this.app = location.hostname === "sollight.app";
     this.client = localStorage.getItem("sl.client") || randHex(12);
     localStorage.setItem("sl.client", this.client);
+    // a popped-out tab is its own window to the server, so the two don't overwrite each other's presence
+    { const pop = new URLSearchParams(location.search).get("pop") || ""; if (pop.startsWith("tab:")) this.client += "-" + pop.slice(4).replace(/\W/g, ""); }
     if (this.multiHub){
       let list = null; try { list = JSON.parse(localStorage.getItem("sl.hubs")); } catch {}
       this.hubs = Array.isArray(list) ? list : [localStorage.getItem("sl.hub")].filter(Boolean);
@@ -386,7 +388,13 @@ const Sync = {
     this.flush();
     return obj;
   },
-  async flush(){
+  /* a popped-out tab is a second window on the same outbox: only one of them sends at a time,
+     so nothing goes out twice */
+  flush(){
+    if (navigator.locks) return navigator.locks.request("sl-outbox", () => this.flushNow());
+    return this.flushNow();
+  },
+  async flushNow(){
     if (this.flushing){ this.flushAgain = true; return; }
     this.flushing = true;
     try {

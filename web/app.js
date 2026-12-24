@@ -490,6 +490,25 @@ function htmlText(html){ const d = document.createElement("div"); d.innerHTML = 
 /* pop-out windows (PC): the terminal, Server files or Organize menus on their own in a second
    window. That window is light: no chat sync, sounds or notifications, only the one tool. */
 const POP = new URLSearchParams(location.search).get("pop") || "";
+const POPTAB = POP.startsWith("tab:") ? POP.slice(4) : ""; // a room tab (Watch, Read, Forum...) on its own
+/* a popped-out tab tells the main window what it's doing (watching, reading), and the main window
+   says it as part of this device's presence, so the others see one of you, not two */
+const popChan = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("sl-poptab") : null;
+const popFrags = new Map(); // room id → {frag, at, side}
+if (popChan) popChan.onmessage = e => { const m = e.data || {}; if (m.room && m.frag) popFrags.set(m.room + "|" + m.side, {room: m.room, frag: m.frag, at: Date.now()}); };
+function popFragFor(r){
+  let out = {};
+  for (const [k, x] of popFrags){ if (Date.now() - x.at > 8000){ popFrags.delete(k); continue; } if (x.room === r.id) out = {...out, ...x.frag}; }
+  return out;
+}
+function popTab(side){
+  const r = R(); if (!r) return;
+  const w = window.open(location.origin + location.pathname + "?pop=tab:" + encodeURIComponent(side) + "&room=" + encodeURIComponent(r.id), "sl-pop-tab-" + side, "popup,width=1200,height=820");
+  if (!w) return toast("The window couldn't open (a pop-up blocker?).");
+  // the main window shows something else, so the same video or book isn't open twice
+  const other = [...$("#sideTabs").children].find(b => !b.hidden && b.dataset.side !== side);
+  if (other) setSide(other.dataset.side); else setView("chat");
+}
 function popOut(what){
   const w = window.open(location.origin + location.pathname + "?pop=" + encodeURIComponent(what), "sl-pop-" + what, "popup,width=1200,height=800");
   if (!w) return toast("The window couldn't open (a pop-up blocker?).");
@@ -504,13 +523,29 @@ async function startPop(){
   await MediaHub.load();
   if (POP === "term") Term.open(); else if (POP === "files") ServerFiles.open(); else if (POP === "menus") Watch.organize(); else if (POP === "rmenus") Watch.readOrganize(""); else if (POP === "mmenus") Watch.musicOrganize(""); else if (POP === "link"){ const q = new URLSearchParams(location.search); LinkPlay.open(q.get("u") || "", {at: +q.get("t") || 0}); } else window.close();
 }
+async function startPopTab(){
+  const want = new URLSearchParams(location.search).get("room");
+  Rooms.current = Rooms.byId(want) || Rooms.current || visibleRooms()[0];
+  document.body.classList.add("poptab"); applyLook();
+  document.title = (TAB_NAMES[POPTAB] || "Sol Light") + (Rooms.current ? " · " + Rooms.current.title : "") + " · Sol Light";
+  Sync.on(onSync);
+  Layout.init();
+  Sync.start();
+  try { await Server.loadConfig(); } catch {}
+  selectRoom(Rooms.current);
+  setSide(POPTAB, false);
+  setInterval(tick, 2000);
+  MediaHub.load(); setInterval(() => MediaHub.load(), 10 * 60 * 1000);
+}
 async function startApp(){
   $("#app").hidden = false; $("#login").hidden = true; $("#loginBody").replaceChildren();
+  if (POPTAB){ if (!S.started){ S.started = true; return startPopTab(); } selectRoom(Rooms.current); setSide(POPTAB, false); return; }
   if (POP && !S.started){ S.started = true; return startPop(); }
   if (!Rooms.current || isVault(Rooms.current)) Rooms.current = visibleRooms().find(r => r.id === localStorage.getItem("sl.room")) || visibleRooms()[0] || Rooms.list[0];
   applyLook();
   if (S.started){ selectRoom(Rooms.current); return; }
   S.started = true;
+  $("#popTabBtn").hidden = !!(Device.app || POP);
   Sync.on(onSync);
   Layout.init();
   Sync.start();
@@ -563,7 +598,14 @@ function tick(){
   const r = R(); if (!r) return;
   const typing = Date.now() - S.lastType < 4000;
   const vis = !document.hidden;
-  Sync.setPresence(r, {pid: Me.pid, name: Me.name, ui: vis, typing, page: sideVisible() && S.side === "note" && S.page?.pre === "p:" ? S.page.id : "", view: S.view, ...Media.presence(r), ...Watch.presence(r), ...Music.presence(r), ...LinkPlay.presence(r), ...Read.presence(r), ...Voice.presence(r)});
+  if (POPTAB){ // a popped-out tab: what it's doing goes to the main window, which says it for this device
+    const frag = {...Watch.presence(r), ...LinkPlay.presence(r), ...Read.presence(r), ...(S.side === "note" && S.page?.pre === "p:" ? {page: S.page.id} : {})};
+    try { popChan?.postMessage({room: r.id, side: POPTAB, frag}); } catch {}
+    Sync.setPresence(r, {pid: Me.pid, name: Me.name, ui: false, ...frag});
+    if (vis) markRead(r);
+    return;
+  }
+  Sync.setPresence(r, {pid: Me.pid, name: Me.name, ui: vis, typing, page: sideVisible() && S.side === "note" && S.page?.pre === "p:" ? S.page.id : "", view: S.view, ...Media.presence(r), ...Watch.presence(r), ...Music.presence(r), ...LinkPlay.presence(r), ...Read.presence(r), ...Voice.presence(r), ...popFragFor(r)});
   for (const o of Rooms.list) if (o !== r) Sync.setPresence(o, {pid: Me.pid, name: Me.name, ui: false, ...Media.presence(o), ...Watch.presence(o), ...Music.presence(o), ...LinkPlay.presence(o), ...Read.presence(o), ...Voice.presence(o)});
   S.typingSent = typing;
   renderPresence(); renderPeople();
@@ -648,7 +690,7 @@ function roomLayout(room){
     : f === "watch" ? rf.watch !== false && MediaHub.kind("video").length > 0
     : f === "read" ? rf.read !== false && MediaHub.libs.some(l => l.kind === "comics" || l.kind === "books")
     : f === "diary" ? rf[f] !== false : room.feature(f === "note" ? "notebook" : f)));
-  const pref = localStorage.getItem("sl.side") || "note";
+  const pref = POPTAB || localStorage.getItem("sl.side") || "note";
   S.side = feats.includes(pref) ? pref : feats.includes(S.side) ? S.side : feats[0] || "note";
   S.layoutKey = room.id + JSON.stringify(room.meta.features || null);
   $("#layout").classList.toggle("solo", !feats.length);
@@ -669,7 +711,7 @@ function renderRoomTabs(){
       r.title, unread && r !== R() ? el("span", {class:"badge"}, unread > 9 ? "9+" : String(unread)) : null);
   }));
   const total = visibleRooms().reduce((t, r) => t + (r === R() && !document.hidden ? 0 : unreadCount(r)), 0);
-  document.title = total ? `(${total}) Sol Light` : "Sol Light";
+  document.title = POPTAB ? (TAB_NAMES[POPTAB] || "Sol Light") + (R() ? " · " + R().title : "") + " · Sol Light" : total ? `(${total}) Sol Light` : "Sol Light";
 }
 function lastRead(r){ return +(localStorage.getItem("sl.read:" + r.id) || 0); }
 function unreadCount(r){ const lr = lastRead(r); return r.list("m:").filter(m => !m.deleted && m.author !== Me.name && m.ts > lr).length; }
@@ -730,7 +772,7 @@ function arrived(room, m){
   S.notified.add(m.uid);
   if (S.set.sound) chime();
   glowFor(room); Layout.arrived(room);
-  alertArrival(room, `${m.author} · ${room.title}`, m.text || (m.attachments?.length ? "Sent something" : ""), false, m.author);
+  alertArrival(room, `${m.author} · ${room.title}`, m.text || (m.gif ? "GIF" : m.attachments?.length ? "Sent something" : ""), false, m.author);
 }
 /* the chat box glows when a message lands; another room's tab glows until you open it */
 const glowRooms = new Set();
@@ -752,8 +794,8 @@ function overlayKeepSync(){
   // the last few messages of each room, so clicking the box shows what was said
   const recent = {}, avatars = {};
   for (const r of list){
-    const ms = r.list("m:").filter(m => !m.deleted && (m.text || m.attachments?.length)).sort((a, b) => a.ts - b.ts).slice(-6);
-    recent[r.id] = ms.map(m => ({name: m.author === Me.name ? "You" : m.author, text: m.text || "Sent something", mine: m.author === Me.name}));
+    const ms = r.list("m:").filter(m => !m.deleted && (m.text || m.gif || m.attachments?.length)).sort((a, b) => a.ts - b.ts).slice(-6);
+    recent[r.id] = ms.map(m => ({name: m.author === Me.name ? "You" : m.author, text: m.text || (m.gif ? "GIF" : "Sent something"), mine: m.author === Me.name}));
     for (const m of ms){ const n = m.author === Me.name ? "You" : m.author; if (!(n in avatars)) avatars[n] = profileByName(r, m.author)?.avatar || ""; }
   }
   const st = {show: S.set.overlay === true && S.set.overlayKeep === true && away && rooms.length > 0, rooms, room: R() && !isVault(R()) ? R().id : "", recent, avatars};
@@ -780,6 +822,7 @@ async function overlayReplies(){
   }
 }
 function alertArrival(room, title, body, force = false, who = ""){
+  if (POPTAB) return; // the main window does the sounds and notifications
   const unfocused = document.hidden || !document.hasFocus();
   if (!unfocused && room === R() && !force && !Layout.chatHidden()) return;
   if (Device.desktop && S.set.flash !== false && unfocused) fetch("/api/local/flash", {method: "POST", credentials: "same-origin"}).catch(() => {});
@@ -887,7 +930,7 @@ function setView(v){
 }
 function setSide(s, remember = true){
   Layout.sideChanged(s);
-  S.side = s; if (remember) localStorage.setItem("sl.side", s);
+  S.side = s; if (remember && !POPTAB) localStorage.setItem("sl.side", s);
   for (const b of $("#sideTabs").children) b.setAttribute("aria-pressed", b.dataset.side === s);
   const docMode = s === "diary" ? "diary" : "note";
   if ((s === "note" || s === "diary") && Docs.mode !== docMode){ if (S.dirty){ clearTimeout(markDirty.t); savePage(); } Docs.mode = docMode; S.page = null; }
@@ -899,6 +942,8 @@ function setSide(s, remember = true){
 }
 $("#tabs").addEventListener("click", e => { const b = e.target.closest("button[data-view]"); if (b) setView(b.dataset.view); });
 $("#sideTabs").addEventListener("click", e => { const b = e.target.closest("button[data-side]"); if (b) setSide(b.dataset.side); });
+// ⧉ pop out the tab that's showing (PCs and browsers; the phone app has one screen)
+$("#popTabBtn").onclick = () => popTab(S.side);
 $("#addRoom").onclick = () => modal("Rooms", body => body.append(roomChoices(room => { closeModal(); selectRoom(room); })));
 let resizeT; addEventListener("resize", () => { clearTimeout(resizeT); resizeT = setTimeout(() => { if (R()) roomLayout(R()); }, 200); });
 
@@ -1005,6 +1050,7 @@ function msgNode(r, m, cont, hs, prof){
     for (const f of rest) box.append(fileChip(r, f));
     bubble.append(box);
   }
+  if (m.gif && typeof Gifs !== "undefined"){ const g = Gifs.node(m.gif); if (g) bubble.append(g); }
   if (m.kind === "roll" && m.roll) bubble.append(rollNode(m));
   else if (m.text) bubble.append(el("div", {class:"text"}, linkify(m.text)));
   if (m.pv && m.pv.u) bubble.append(Links.card(r, m.pv));
@@ -1035,7 +1081,7 @@ async function heart(m){
 }
 async function delMsg(m){
   if (!await ask("Delete this message for everyone in the room?", "Delete")) return;
-  await Sync.put(R(), "m:" + m.uid, {...m, deleted: true, text: "", attachments: []}); renderMessages();
+  await Sync.put(R(), "m:" + m.uid, {...m, deleted: true, text: "", attachments: [], gif: null}); renderMessages();
 }
 function renderDelivery(){
   document.querySelectorAll(".deliv").forEach(e => e.remove());
@@ -1057,6 +1103,22 @@ input.addEventListener("input", () => { autosize(); S.lastType = Date.now(); if 
 input.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && S.set.enter && !e.isComposing){ e.preventDefault(); send(); } });
 $("#sendBtn").onclick = () => send();
 $("#attachBtn").onclick = () => $("#fileIn").click();
+// a GIF goes out as a message of its own, with any words typed
+async function sendGif(){
+  const g = await Gifs.pick(); if (!g) return;
+  const r = R(); if (!r) return;
+  const uid = randHex(12), text = input.value.trim();
+  try { await Sync.put(r, "m:" + uid, {uid, author: Me.name, text, gif: g, attachments: [], ts: Date.now()/1000}); }
+  catch (e){ return toast(e.message, 5000); }
+  if (text) input.value = "";
+  autosize(); S.lastType = 0; S.stick = true; renderMessages({bottom:true}); input.focus();
+}
+function placeGifBtn(){
+  const at = $("#camBtn"); if (!at) return;
+  const have = $("#gifBtn");
+  if (typeof Gifs === "undefined" || !Gifs.on()){ have?.remove(); return; }
+  if (!have) at.after(el("button", {class: "btn icon gif-btn", id: "gifBtn", title: "Send a GIF", "aria-label": "Send a GIF", onclick: sendGif}, "GIF"));
+}
 $("#fileIn").onchange = e => { addPending([...e.target.files]); e.target.value = ""; };
 input.addEventListener("paste", e => { const files = [...(e.clipboardData?.files || [])]; if (files.length){ e.preventDefault(); addPending(files); } });
 const isVideoFile = f => /^video\//.test(f.type || "") || /\.(mp4|m4v|mov|webm|mkv|avi|wmv|flv|3gp|mpe?g|ts|ogv)$/i.test(f.name || "");
@@ -1936,6 +1998,7 @@ function openSettings(tab){
         range("Text size", "size", 14, 24, 1),
         el("div", {class:"setrow"}, el("label", {}, "Notebook paper"), el("select", {onchange: e => set("paper", e.target.value)}, el("option", {value:"glass", selected: s.paper === "glass"}, "Glass"), el("option", {value:"parchment", selected: s.paper === "parchment"}, "Parchment")))),
       el("section", {}, el("h3", {}, "Chat"), toggle("Enter sends (Shift+Enter for a new line)", "enter"), toggle("Soft chime for new messages", "sound"),
+        typeof Gifs !== "undefined" && Gifs.on() ? el("div", {class:"setrow"}, el("label", {title: "GIFs load from GIPHY, which then sees this device's internet address"}, "Show GIFs straight away (off: each one waits for a tap, so GIPHY only sees the ones you open)"), el("input", {type:"checkbox", class:"switch", checked: Gifs.auto(), onchange: e => { localStorage.setItem("sl.gifauto", e.target.checked ? "1" : "0"); renderMessages(); }})) : null,
         el("div", {class:"setrow"}, el("label", {}, "Show the music I play in Sol Light in my status"), el("input", {type:"checkbox", class:"switch", checked: s.shareMusic !== false, onchange: e => { set("shareMusic", e.target.checked); checkActivity(false); }})),
         el("div", {class:"setrow"}, el("label", {}, Net.native() ? "Chat bubbles over videos (new messages pop up while you watch)" : "Chat over videos in big screen and full screen (bubbles and an answer box)"), el("input", {type:"checkbox", class:"switch", checked: localStorage.getItem("sl.wchat") === "1" || (localStorage.getItem("sl.wchat") === null && Net.native()), onchange: e => localStorage.setItem("sl.wchat", e.target.checked ? "1" : "0")})),
         el("div", {class:"setrow"}, el("label", {}, "Glow around the chat (and the room's tab) when a message arrives"), el("input", {type:"checkbox", class:"switch", checked: s.msgGlow !== false, onchange: e => set("msgGlow", e.target.checked)})),

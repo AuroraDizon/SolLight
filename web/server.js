@@ -3,7 +3,7 @@
    feedback, and the update check. */
 
 const APP_VERSION = "1.0.0";
-const APP_BUILD = "2026-12-23 22:56"; // set by tools/stamp.sh at each build, so two builds of 1.0.0 can be told apart
+const APP_BUILD = "2026-12-24 11:49"; // set by tools/stamp.sh at each build, so two builds of 1.0.0 can be told apart
 // the project's community chat, shown in Settings › Help and updates when set (forks: put your own, or "")
 const COMMUNITY_URL = "https://discord.gg/v7X4qz9tAx";
 // append, leaving out anything that's null or false
@@ -82,8 +82,11 @@ const Server = {
     return j;
   },
   async loadConfig(){
-    try { this.cfg = await this.api("/hub/config"); localStorage.setItem("sl.cfg", JSON.stringify(this.cfg)); return true; }
-    catch { try { this.cfg = JSON.parse(localStorage.getItem("sl.cfg")); } catch {} return false; }
+    let ok = false;
+    try { this.cfg = await this.api("/hub/config"); localStorage.setItem("sl.cfg", JSON.stringify(this.cfg)); ok = true; }
+    catch { try { this.cfg = JSON.parse(localStorage.getItem("sl.cfg")); } catch {} }
+    try { placeGifBtn(); } catch {}
+    return ok;
   },
   async refreshMe(){
     try { const j = await this.api("/hub/me"); this.me = j.me; this.address = j.server; return true; }
@@ -505,6 +508,16 @@ async function openAdmin(tab = "server"){
         sw("Watch shows only the menus: people see just what admins and moderators put in them (Watch › 🗂 Organize menus), not the plain folders", s.menusOnly, v => s.menusOnly = v),
         el("label", {class: "lab"}, "Voice channels (one per line)"),
         (() => { const t = el("textarea", {class: "field", rows: 4}); t.value = (s.voiceChannels || []).join("\n"); t.oninput = () => s.voiceChannels = t.value.split("\n").map(x => x.trim()).filter(Boolean); return t; })(),
+        el("h3", {style: "margin-top:18px"}, "GIFs"),
+        el("p", {class: "note"}, "A GIF button in chat, forum posts and comments, with GIFs from GIPHY. It needs this server's own GIPHY key: make one free at ",
+          el("a", {href: "https://developers.giphy.com/dashboard/", target: "_blank", rel: "noopener noreferrer"}, "developers.giphy.com"),
+          " (an \"API\" key). A free key allows about 100 searches an hour for the whole server. Leave it empty to keep GIFs off."),
+        el("p", {class: "note"}, st.edition === "open"
+          ? "Privacy: searches go from each device straight to GIPHY, and every GIF shown is loaded from GIPHY, so GIPHY sees people's internet addresses and what they search for."
+          : "Privacy: GIFs come from GIPHY, outside your home network. Searches go from each device straight to GIPHY, which sees what's searched and the device's internet address. In Sol Light Locked, GIFs others send wait for a tap before loading, unless someone turns on Settings › Chat › \"Show GIFs straight away\"."),
+        ...field("GIPHY API key", s.gifKey, v => s.gifKey = v.trim(), {maxlength: 100, placeholder: "empty: GIFs off", autocomplete: "off", spellcheck: "false"}),
+        el("div", {class: "setrow"}, el("label", {}, "Most a GIF may be rated"), el("select", {onchange: e => s.gifRating = e.target.value},
+          ...[["g", "G (everyone)"], ["pg", "PG"], ["pg-13", "PG-13"], ["r", "R"]].map(([v, l]) => el("option", {value: v, selected: (s.gifRating || "pg-13") === v}, l)))),
         saveBtn(),
         el("div", {class: "setrow"}, el("button", {class: "btn", onclick: () => Server.checkUpdate(true)}, "Check for updates")),
         voicesSection(),

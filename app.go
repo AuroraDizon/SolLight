@@ -526,6 +526,8 @@ func main() {
 	// 47841: Sol Light's own local port.
 	d.cfg = DeskCfg{UIPort: 47841}
 	extraToolDirs = append(extraToolDirs, filepath.Join(d.dir, "ffmpeg", "bin"))
+	pcTrash.file = filepath.Join(d.dir, "pc-trash.json")
+	go pcTrash.loop()
 	if raw, err := os.ReadFile(d.cfgPath()); err == nil {
 		json.Unmarshal(raw, &d.cfg)
 	}

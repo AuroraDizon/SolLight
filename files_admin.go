@@ -216,6 +216,9 @@ func filesIn(w http.ResponseWriter, r *http.Request, roots []fileRoot, admin boo
 		}
 		out := []fmEntry{}
 		for _, e := range ents {
+			if e.Name() == trashDirName { // the Trash is opened with its own button
+				continue
+			}
 			fi, err := e.Info()
 			if err != nil {
 				continue
@@ -337,6 +340,16 @@ func filesIn(w http.ResponseWriter, r *http.Request, roots []fileRoot, admin boo
 		filesOp(w, r, roots, admin)
 	case "job", "cancel":
 		xferJob(w, r, what)
+	case "trash":
+		if !admin {
+			fail(w, 403, "Only the server's admins can do that.")
+			return
+		}
+		if onPC(r) {
+			pcTrash.serve(w, r)
+		} else {
+			hubTrash.serve(w, r)
+		}
 	default:
 		fail(w, 404, "Not found")
 	}
@@ -442,8 +455,9 @@ func filesOp(w http.ResponseWriter, r *http.Request, roots []fileRoot, admin boo
 		To      int         `json:"to"`    // copy / move: destination root
 		ToPath  string      `json:"toPath"`
 		Replace bool        `json:"replace"`
-		Pairs   [][2]string `json:"pairs"` // renames: many at once, [old, new]
-		Job     bool        `json:"job"`   // copy / move: run as a job that can be stopped (answers {job: id})
+		Pairs   [][2]string `json:"pairs"`   // renames: many at once, [old, new]
+		Job     bool        `json:"job"`     // copy / move: run as a job that can be stopped (answers {job: id})
+		Forever bool        `json:"forever"` // delete: for good, not to the Trash (Sol Light's own clean-ups)
 	}
 	if readJSON(r, 1<<20, &b) != nil {
 		fail(w, 400, "Bad request")
@@ -453,13 +467,13 @@ func filesOp(w http.ResponseWriter, r *http.Request, roots []fileRoot, admin boo
 		fail(w, 403, "Only the server's admins can do that (managers can move things and make folders).")
 		return
 	}
-	dir, _, err := fmPath(b.Root, b.Path, true)
+	dir, rt, err := fmPath(b.Root, b.Path, true)
 	if err != nil {
 		fail(w, 404, err.Error())
 		return
 	}
 	for _, n := range b.Names {
-		if !okName(n) {
+		if !okName(n) || n == trashDirName {
 			fail(w, 400, "Bad name")
 			return
 		}
@@ -614,11 +628,44 @@ func filesOp(w http.ResponseWriter, r *http.Request, roots []fileRoot, admin boo
 		jsonOut(w, 200, map[string]any{"exts": exts, "why": why})
 		return
 	case "delete":
+		top, _ := filepath.EvalSymlinks(rt.Path)
+		where := "trash"
 		for _, n := range b.Names {
-			if err := os.RemoveAll(filepath.Join(dir, n)); err != nil {
+			full := filepath.Join(dir, n)
+			if !b.Forever {
+				if onPC(r) && recycleOK() { // the Windows app: the Recycle Bin
+					if err := recycle(full); err == nil {
+						where = "recycle"
+						continue
+					} else if _, e := os.Lstat(full); e != nil {
+						continue
+					} else {
+						fail(w, 500, "Windows couldn't put "+n+" in the Recycle Bin: "+err.Error())
+						return
+					}
+				}
+				store := &hubTrash
+				if onPC(r) {
+					store = &pcTrash
+				}
+				if err := store.put(full, top, rt.Name); err == nil {
+					continue
+				} else if errors.Is(err, fs.ErrPermission) || inUse(err) {
+					permErr(err, "delete "+n)
+					return
+				} else if b.Action == "delete" {
+					fail(w, 409, "notrash:"+n)
+					return
+				}
+			}
+			if err := os.RemoveAll(full); err != nil {
 				permErr(err, "delete "+n)
 				return
 			}
+		}
+		if !b.Forever {
+			jsonOut(w, 200, map[string]any{"ok": true, "where": where})
+			return
 		}
 	case "copy", "move":
 		toRoot := b.To

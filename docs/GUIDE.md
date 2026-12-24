@@ -254,6 +254,17 @@ Make the account, then open the **Admin** panel (the shield button at the top) a
 
 ### Off until you turn them on
 
+- **GIFs** (Admin › Server › GIFs): a **GIF** button in chat, forum posts and forum comments, with
+  GIFs from [GIPHY](https://giphy.com). It needs the server's own GIPHY key, which Sol Light doesn't
+  come with: sign in at [developers.giphy.com](https://developers.giphy.com/dashboard/), create an
+  **API** app, copy its key into Admin › Server › GIFs, and pick the highest rating allowed (PG-13
+  unless you change it). A free key allows about 100 searches an hour for the whole server; GIPHY
+  decides about bigger keys. **Privacy:** searches go from each device straight to GIPHY, and GIFs
+  are shown from GIPHY, so GIPHY sees what's searched and people's internet addresses (GIPHY doesn't
+  allow GIFs to be copied onto your server). In Sol Light Locked, GIFs others send wait for a tap
+  before they load, unless someone turns on Settings › Chat › "Show GIFs straight away". Leave the
+  key empty to keep GIFs off.
+
 - **Intercom** (Settings › Intercom, on each device): hold the 📢 button at the top and talk, and it
   plays out loud on the devices of people in the rooms you pick who have it on. It works like an
   emergency intercom: on a phone it plays as an alarm, so it comes through silent mode and Do Not
@@ -266,6 +277,10 @@ Make the account, then open the **Admin** panel (the shield button at the top) a
   "Chat over videos".
 - **Chat over games (Windows):** Settings › Chat › "Show new messages on top of the screen" and "Keep
   the chat box on top". The music pop-out over games is on unless you turn it off there.
+- **Pop out a tab** (PC and browser): the **⧉** button beside split screen opens the tab you're on
+  (Watch, Read, Forum, Notebook, Journal, Board or Files) in a window of its own, for a second screen
+  or to keep chatting in the main window. The main window moves to another tab, so the same video
+  isn't open twice. Close the window to put it away.
 - **Your profile:** press your name at the top, then **Edit profile**. You can add a banner (a wide
   picture across the top; a slider picks which part shows), a status line, an about text and up to 8
   links (social media, a website; YouTube, Instagram, Discord and the like get their own sign). The
@@ -451,7 +466,13 @@ Server files, the Terminal or Organize menus in a window of its own.
   file; a deleted extension is put back), **Batch rename** a whole season at once with a live preview (patterns like
   `{show} S{s:2}E{e:2}`, find and replace, tidying away tags like 1080p WEB-DL; extensions always stay), **Fix extensions** (looks inside files whose extension is missing and puts the right one back, with a preview), Undo rename, copy and
   move between the two sides, upload, download, new folder and delete. On a phone it shows one side at
-  a time. Pick which folders it may open in **Admin › Server files**; nothing outside them can be
+  a time.
+  - **Deleted by mistake?** Deleting moves things to the **🗑 Trash** (button at the top of Server
+    files). From there, **↶ Put back** returns them to the folder they came from (if something new
+    has that name, the old one comes back as "name (restored)"). Things stay in the Trash for 30 days,
+    then go for good. They still take up space until then: **Empty the Trash** frees it at once. The
+    Trash lives in a hidden `.sollight-trash` folder at the top of each server folder, on the same
+    drive, so deleting even a big folder is instant. Only admins see the Trash. Pick which folders it may open in **Admin › Server files**; nothing outside them can be
   reached. The server can only change what its own account may:
   - Linux: the server runs as its own `sollight` account in a sandbox where everything is read only
     except its data folder, so at first Server files can look but not change anything (it says so,
@@ -484,8 +505,10 @@ Server files, the Terminal or Organize menus in a window of its own.
   the PC you're sitting at. They show beside the server's folders (marked 💻), only for you and only
   on that PC, so either side can be this PC or the server, or this PC on both sides. You can rename,
   move, copy and delete in them, and **F5 Copy** / **F6 Move** between this PC and the server (the app
-  sends the files straight to the server, so big videos are fine). Deleting on the PC doesn't use the
-  Recycle Bin.
+  sends the files straight to the server, so big videos are fine). Deleting on a Windows PC puts things
+  in the Windows **Recycle Bin**, where you can restore them as usual. (On a drive without a Recycle
+  Bin, Windows asks first before deleting for good.) The Linux app uses its own 🗑 Trash, like the
+  server's.
   Folders Windows protects (the top of C:, Program Files, Windows) show 🔒 read only. Your own folders
   further in and other drives can be changed. To change protected folders too, press **🛡 Open as
   administrator** on the lock bar: Windows asks you to allow it, and Sol Light opens again with

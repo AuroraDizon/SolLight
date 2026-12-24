@@ -472,7 +472,7 @@ func pcDown(c *srvFiles, j *pcJob, dir string, b pcXfer) error {
 			if parent == "." {
 				parent = ""
 			}
-			if err := c.op(map[string]any{"action": "delete", "path": joinRel(b.SrvPath, parent), "names": []string{path.Base(it.rel)}}); err != nil {
+			if err := c.op(map[string]any{"action": "delete", "forever": true, "path": joinRel(b.SrvPath, parent), "names": []string{path.Base(it.rel)}}); err != nil {
 				return fmt.Errorf("copied %s, but couldn't remove it from the server: %v", it.rel, err)
 			}
 		}
@@ -491,7 +491,7 @@ func pcDown(c *srvFiles, j *pcJob, dir string, b pcXfer) error {
 			if parent == "." {
 				parent = ""
 			}
-			c.op(map[string]any{"action": "delete", "path": joinRel(b.SrvPath, parent), "names": []string{path.Base(it.rel)}})
+			c.op(map[string]any{"action": "delete", "forever": true, "path": joinRel(b.SrvPath, parent), "names": []string{path.Base(it.rel)}})
 		}
 	}
 	return nil

@@ -41,7 +41,7 @@ var edition = "locked"
 const appVersion = "1.0.0"
 
 // appBuild: when this server was built (tools/stamp.sh), shown in Settings next to the version
-const appBuild = "2026-12-23 22:56"
+const appBuild = "2026-12-24 11:49"
 
 var allFeatures = []string{"forum", "notebook", "journal", "watch", "read", "music", "board", "files",
 	"bookmarks", "split", "calls", "voice", "friends", "librarySharing", "linkPreviews", "feedback", "serverFiles", "terminal"}
@@ -157,6 +157,8 @@ type Settings struct {
 	MenusOnly     bool            `json:"menusOnly"`    // Watch shows only the menus admins made, no plain folders
 	Motd          string          `json:"motd,omitempty"`
 	VoiceChannels []string        `json:"voiceChannels"`
+	GifKey        string          `json:"gifKey,omitempty"`    // the admin's own GIPHY key: GIF search is off without one
+	GifRating     string          `json:"gifRating,omitempty"` // g | pg | pg-13 | r
 }
 
 type session struct {
@@ -457,7 +459,7 @@ func (h *Hub) config(w http.ResponseWriter, r *http.Request) {
 	out := map[string]any{"app": "sollight-server", "version": appVersion, "build": appBuild, "edition": edition, "name": s.Name,
 		"registration": s.Registration, "firstRun": first, "setupCode": first && needsSetupCode(r), "features": s.Features, "maxMB": s.MaxMB, "motd": s.Motd,
 		"noVideoInChat": true, "pruneImagesDays": s.PruneImages, "pruneFilesDays": s.PruneFiles,
-		"voiceChannels": s.VoiceChannels, "updateRepo": s.UpdateRepo, "membersRooms": s.MembersRooms, "membersShare": s.MembersShare, "menusOnly": s.MenusOnly}
+		"voiceChannels": s.VoiceChannels, "updateRepo": s.UpdateRepo, "membersRooms": s.MembersRooms, "membersShare": s.MembersShare, "menusOnly": s.MenusOnly, "gifs": s.GifKey != ""}
 	acct.mu.Unlock()
 	jsonOut(w, 200, out)
 }
@@ -808,6 +810,10 @@ func (h *Hub) admin(w http.ResponseWriter, r *http.Request, u *User, what string
 		s.PublicURL = strings.TrimRight(strings.TrimSpace(s.PublicURL), "/")
 		s.UpdateRepo = strings.Trim(strings.TrimSpace(s.UpdateRepo), "/")
 		s.Motd = trunc(s.Motd, 500)
+		s.GifKey = trunc(strings.TrimSpace(s.GifKey), 100)
+		if s.GifRating != "g" && s.GifRating != "pg" && s.GifRating != "r" {
+			s.GifRating = "pg-13"
+		}
 		ch := []string{}
 		for _, c := range s.VoiceChannels {
 			if c = trunc(strings.TrimSpace(c), 40); c != "" && len(ch) < 30 {

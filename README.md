@@ -30,7 +30,8 @@ Journals are end-to-end encrypted in both editions: only your own devices have t
 ## What's in it
 
 **Talking**
-- Rooms with chat, reactions, bookmarks, a forum, a shared notebook and a whiteboard
+- Rooms with chat, reactions, bookmarks, GIFs, a forum, a shared notebook and a whiteboard
+- Pop any tab (Watch, Read, Forum, Notebook...) out into its own window
 - Voice channels with push-to-talk, video calls and screen sharing
 - Friends with friend codes, even on other Sol Light servers (`K7QM-2XPA@https://their.server`)
 - Profiles with a banner, status, about text and links, and a name card when you hover over someone
@@ -46,7 +47,7 @@ Journals are end-to-end encrypted in both editions: only your own devices have t
 **Running the server**
 - An admin panel for accounts and roles, invite codes, media folders and switching features on or off
 - Optional **Server files**: a two-pane file manager for tidying media folders, with batch renaming,
-  copies and moves you can stop, and **Make smaller / convert** for videos (H.265, AV1 or H.264,
+  a Trash for putting deleted files back, copies and moves you can stop, and **Make smaller / convert** for videos (H.265, AV1 or H.264,
   using the graphics card when there is one)
 - An optional in-app **Terminal** (SSH)
 - Bug reports from inside the app, with a screenshot you can black out first

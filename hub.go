@@ -289,6 +289,19 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		hubShrink.serve(w, r, allFileRoots(), "server")
+	case p == "/hub/gifs": // GIF search: the admin's key, for the app to ask GIPHY itself (their rules)
+		acct.mu.Lock()
+		k, rt := acct.d.Settings.GifKey, acct.d.Settings.GifRating
+		acct.mu.Unlock()
+		if k == "" {
+			fail(w, 404, "GIF search isn't set up on this server.")
+			return
+		}
+		if rt == "" {
+			rt = "pg-13"
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		jsonOut(w, 200, map[string]string{"provider": "giphy", "key": k, "rating": rt})
 	case p == "/hub/profile":
 		h.profile(w, r, u)
 	case p == "/hub/push" && r.Method == "POST":
@@ -624,6 +637,8 @@ func runHub(addr, dir string, maxMB int64, turnPort int, libs []*mediaLib, domai
 	}
 	acct.mu.Unlock()
 	setupFileRoots(dir, nil)
+	hubTrash.file = filepath.Join(dir, "trash.json")
+	go hubTrash.loop()
 	terms.dir = dir
 	bugs.dir = filepath.Join(dir, "bugs")
 	serverDomain = domain
