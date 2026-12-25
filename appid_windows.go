@@ -84,6 +84,7 @@ func watchWindowIDs() {
 			for i := 0; ; i++ {
 				eachWindow(func(hwnd uintptr) {
 					if done[hwnd] {
+						giveIcon(hwnd, false)
 						return
 					}
 					cls := make([]uint16, 64)
@@ -93,10 +94,15 @@ func watchWindowIDs() {
 					}
 					if tagWindow(hwnd, exe) {
 						done[hwnd] = true
+						giveIcon(hwnd, true)
 					}
 				})
-				if i%100 == 99 { // forget closed windows now and then
-					done = map[uintptr]bool{}
+				// forget closed windows. A window still open is never tagged twice: setting its
+				// taskbar ID again makes Windows rebuild the button, which can come back blank.
+				for h := range done {
+					if ok, _, _ := procIsWindow.Call(h); ok == 0 {
+						delete(done, h)
+					}
 				}
 				if i < 60 {
 					time.Sleep(500 * time.Millisecond) // quickly while the window is opening
@@ -111,4 +117,43 @@ func watchWindowIDs() {
 // Sol Light's window titles: "Sol Light", or "<room> · Sol Light" and the like.
 func isSolLightTitle(t string) bool {
 	return t == "Sol Light" || strings.HasSuffix(t, "Sol Light") || strings.HasPrefix(t, "Sol Light")
+}
+
+var (
+	procSendMessageTimeoutW = user32.NewProc("SendMessageTimeoutW")
+	procPostMessageW        = user32.NewProc("PostMessageW")
+	procLoadImageW          = user32.NewProc("LoadImageW")
+	procGetDpiForWindow     = user32.NewProc("GetDpiForWindow")
+	procGetModuleHandleW    = syscall.NewLazyDLL("kernel32.dll").NewProc("GetModuleHandleW")
+	winIcons                = map[int]uintptr{} // by size; only the watchWindowIDs thread uses it
+)
+
+// giveIcon puts Sol Light's own icon (from SolLight.exe) on a window and its taskbar button.
+// The browser would show the page's icon, which it may not have loaded yet, or an old one it
+// remembers, and may put that back later, so this looks again each round.
+func giveIcon(h uintptr, first bool) {
+	const getIcon, setIcon, abortIfHung = 0x7F, 0x80, 2
+	dpi := uintptr(96)
+	if procGetDpiForWindow.Find() == nil {
+		if d, _, _ := procGetDpiForWindow.Call(h); d != 0 {
+			dpi = d
+		}
+	}
+	self, _, _ := procGetModuleHandleW.Call(0)
+	for which, size := range []int{16, 32} { // the small one, then the big one
+		size = size * int(dpi) / 96
+		icon := winIcons[size]
+		if icon == 0 {
+			icon, _, _ = procLoadImageW.Call(self, 1, 1, uintptr(size), uintptr(size), 0) // icon group 1, IMAGE_ICON
+			if icon == 0 {
+				return
+			}
+			winIcons[size] = icon
+		}
+		var now uintptr
+		ok, _, _ := procSendMessageTimeoutW.Call(h, getIcon, uintptr(which), 0, abortIfHung, 200, uintptr(unsafe.Pointer(&now)))
+		if first || ok != 0 && now != icon {
+			procPostMessageW.Call(h, setIcon, uintptr(which), icon)
+		}
+	}
 }

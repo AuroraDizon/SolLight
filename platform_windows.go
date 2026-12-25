@@ -282,8 +282,13 @@ func openURL(u, browser string) error {
 // refreshIcons tells Explorer to redraw program icons, so the new Sol Light icon shows up
 // instead of the copy Windows kept of the old one.
 func refreshIcons() {
-	shell32 := syscall.NewLazyDLL("shell32.dll")
-	shell32.NewProc("SHChangeNotify").Call(0x08000000, 0, 0, 0) // SHCNE_ASSOCCHANGED
+	notify := syscall.NewLazyDLL("shell32.dll").NewProc("SHChangeNotify")
+	if exe, err := os.Executable(); err == nil {
+		if p, err := syscall.UTF16PtrFromString(exe); err == nil {
+			notify.Call(0x2000, 0x5, uintptr(unsafe.Pointer(p)), 0) // SHCNE_UPDATEITEM, SHCNF_PATHW: this file changed
+		}
+	}
+	notify.Call(0x08000000, 0, 0, 0) // SHCNE_ASSOCCHANGED
 }
 
 const defaultWindowBrowser = "edge"
