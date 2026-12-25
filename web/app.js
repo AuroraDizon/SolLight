@@ -1599,6 +1599,55 @@ function loadPage(p, opts = {}){
   $("#conflict").hidden = true; renderWordCount(); nbStatus(); renderTree(); renderCrumb(); renderShareBtn();
   SplitPage.mainOpened(pre, p.id);
 }
+/* Earlier versions of notebook and journal pages: the last 10, kept in the room beside the page
+   ("ph:<id>", journal "dh:<id>"), locked like the page itself. Pages save by themselves as you
+   type; a version is kept when someone else takes over the page, when you come back to it after
+   a pause, and every 10 minutes during a long stretch of writing. */
+const PageHistory = (() => {
+  const MAX = 10, PAUSE = 5 * 60, EVERY = 10 * 60;
+  const key = (pre, id) => (pre === "dy:" ? "dh:" : "ph:") + id;
+  const list = (room, pre, id) => (room.get(key(pre, id))?.list || []).filter(v => v && typeof v.html === "string");
+  const same = (a, b) => (a.html || "") === (b.html || "") && (a.title || "") === (b.title || "");
+  async function push(room, pre, id, v){
+    const old = list(room, pre, id);
+    if (old[0] && same(old[0], v)) return;
+    const next = [{t: v.updated || Date.now()/1000, at: Date.now()/1000, by: v.editedBy || "", title: v.title || "", html: v.html || ""}, ...old].slice(0, MAX);
+    await Sync.put(room, key(pre, id), {list: next}, {base: null});
+  }
+  // before a save: keep the page as it was, when that starts a new stretch of writing
+  async function keep(room, pre, id, cur, rec){
+    if (!cur || !cur.updated || same(cur, rec) || (!cur.html && !cur.title)) return;
+    const now = Date.now()/1000, last = list(room, pre, id)[0];
+    if (cur.editedBy !== rec.editedBy || now - cur.updated > PAUSE || !last || now - (last.at || last.t) > EVERY)
+      await push(room, pre, id, cur).catch(e => console.warn("page history", e));
+  }
+  async function restore(room, pre, id, v){
+    const k = pre + id, cur = room.get(k) || {};
+    await push(room, pre, id, cur); // what's there now can be brought back too
+    const rec = {...cur, title: v.title || cur.title, html: v.html, updated: Date.now()/1000, editedBy: Me.name};
+    delete rec.mod; delete rec.by; delete rec.id;
+    await Sync.put(room, k, rec, {base: null});
+    if (S.page && S.page.room === room && S.page.pre === pre && S.page.id === id) loadPage({id, ...rec}, {pre, room});
+  }
+  function preview(room, pre, id, v){
+    const box = el("div", {class: "editor ph-view"}); box.innerHTML = sanitize(v.html); hydrateImages(box, room);
+    overModal(done => modal(v.title || "Untitled", body => body.append(
+      el("p", {class: "note"}, `${fmtWhen(v.t)}${v.by ? " · " + v.by : ""}`),
+      box,
+      el("div", {class: "setrow", style: "justify-content:flex-end;margin-top:12px"},
+        el("button", {class: "btn", onclick: () => done()}, "Back"),
+        el("button", {class: "btn primary", onclick: async () => { await restore(room, pre, id, v); done(); closeModal(); toast("That version is back. The one it replaced is under Earlier versions."); }}, "Bring this version back"))), {wide: true}));
+  }
+  function section(room, pre, id){
+    const vs = list(room, pre, id);
+    return el("section", {}, el("h3", {}, "Earlier versions"),
+      vs.length ? el("div", {class: "ph-list"}, ...vs.map(v => el("button", {class: "btn ph-item", onclick: () => preview(room, pre, id, v)},
+        el("b", {}, fmtWhen(v.t)), el("span", {}, `${v.by || ""}${v.by ? " · " : ""}${Words.split(htmlText(v.html)).length} words`))))
+        : el("p", {class: "note"}, "None yet. This page saves by itself as you write, and keeps its last 10 versions here."));
+  }
+  return {keep, restore, section, list};
+})();
+function fmtWhen(t){ const d = new Date(t * 1000); return d.toLocaleDateString([], {month: "short", day: "numeric"}) + ", " + d.toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}); }
 function pageRecChanged(room, k, d, local){
   const c = Docs.ctx();
   const relevant = (room === c.room && (k.startsWith(c.pre) || k.startsWith(c.fpre))) || (Docs.mode === "diary" && room === R() && k.startsWith("ds:"));
@@ -1664,6 +1713,7 @@ async function savePage(force = false){
     const rec = {...cur, title: titleIn.value.trim() || (S.page.pre === "dy:" ? "Untitled entry" : "Untitled page"), html: editorHTML(), created: cur.created || Date.now()/1000,
       updated: Date.now()/1000, createdBy: cur.createdBy || Me.name, editedBy: Me.name, authors: Words.compress(owners), parent: cur.parent || ""};
     delete rec.mod; delete rec.by; delete rec.id;
+    await PageHistory.keep(room, S.page.pre, S.page.id, cur, rec);
     const saved = await Sync.put(room, k, rec, {base: force ? null : S.page.baseQ});
     if (S.page) S.page.lastMod = saved.mod;
     S.pageWords = words; S.pageOwners = owners;
@@ -1737,6 +1787,7 @@ $("#pageMenuBtn").onclick = () => {
       el("div", {class:"setrow"}, el("button", {class:"btn", onclick: () => downloadPage("html")}, icon("save"), "Formatted (.html)"),
         el("button", {class:"btn", onclick: () => downloadPage("txt")}, icon("save"), "Plain text (.txt)"),
         el("button", {class:"btn", onclick: () => downloadPage("json")}, icon("save"), "Data (.json)"))),
+    S.page.pre === "ds:" ? null : PageHistory.section(S.page.room, S.page.pre, S.page.id),
     S.page.pre === "ds:" ? null : el("section", {}, el("h3", {}, "Organise"),
       el("div", {class:"setrow", style:"justify-content:flex-start"},
         el("button", {class:"btn", onclick: () => itemMenu("page", {id: S.page.id, ...p})}, "Rename or move"))),

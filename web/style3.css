@@ -1220,3 +1220,9 @@ body.gate-on #sky,body.gate-on .glow,body.gate-on #bgimg{display:none}
 .br-title{font-size:12px;color:var(--silver-dim);padding:0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:15px}
 .br-frame{flex:1 1 auto;width:100%;border:0;border-radius:8px;background:#fff}
 #browseBtn.on{color:var(--accent,#d8b46a)}
+
+/* earlier versions of a page */
+.ph-list{display:flex;flex-direction:column;gap:6px}
+.ph-item{display:flex;justify-content:space-between;gap:12px;text-align:left}
+.ph-item span{color:var(--silver-dim);font-size:13px}
+.ph-view{max-height:55vh;overflow:auto;border:1px solid rgba(255,255,255,.1);border-radius:8px;padding:12px}

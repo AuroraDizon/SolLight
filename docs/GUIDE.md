@@ -298,6 +298,10 @@ Make the account, then open the **Admin** panel (the shield button at the top) a
   (Watch, Read, Forum, Notebook, Journal, Board or Files) in a window of its own, for a second screen
   or to keep chatting in the main window. The main window moves to another tab, so the same video
   isn't open twice. Close the window to put it away.
+- **Notebook and Journal pages** save by themselves as you write. The **⋯** menu on a page has
+  **Earlier versions**: the last 10, kept when someone else edits the page, when you come back to
+  it after a pause, and every 10 minutes while you write. Open one to read it, then **Bring this
+  version back** if you want it (the version it replaces is kept too).
 - **Your profile:** press your name at the top, then **Edit profile**. You can add a banner (a wide
   picture across the top; a slider picks which part shows), a status line, an about text and up to 8
   links (social media, a website; YouTube, Instagram, Discord and the like get their own sign). The
