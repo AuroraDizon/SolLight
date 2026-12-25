@@ -455,7 +455,7 @@ func (d *Desk) windowURL() string {
 }
 
 // iconVersion goes up whenever the program's icon changes.
-const iconVersion = "6"
+const iconVersion = "7"
 
 func (d *Desk) refreshIconsOnce() {
 	mark := filepath.Join(d.dir, "icon-version")
@@ -472,7 +472,7 @@ func (d *Desk) showWindow() {
 	d.mu.Unlock()
 	allowClipboard(prof, d.cfg.UIPort)
 	cmd, err := openWindow(d.windowURL(), prof, pref)
-	watchWindowIDs()
+	watchWindowIDs(d.dir)
 	if err != nil {
 		log.Printf("couldn't open a window: %v", err)
 	}

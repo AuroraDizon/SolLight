@@ -2,4 +2,4 @@
 
 package main
 
-func watchWindowIDs() {}
+func watchWindowIDs(string) {}

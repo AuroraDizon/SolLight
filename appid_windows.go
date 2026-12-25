@@ -6,7 +6,9 @@ package main
 // button and its icon. Here each Sol Light window gets Sol Light's own ID, name and icon.
 
 import (
+	_ "embed"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -46,8 +48,27 @@ var (
 
 const solLightAppID = "SolLight.Desktop"
 
+//go:embed sollight.ico
+var iconFile []byte
+
+// taskbarIcon: Sol Light's icon as a file of its own, named for this icon's version, for the
+// taskbar button. Windows remembers icons by path, and SolLight.exe itself is swapped during
+// one-click updates: if Windows looks at that moment it keeps a blank page for the path. A file
+// that never changes under its name can't be remembered wrong.
+func taskbarIcon(dir, exe string) string {
+	f := filepath.Join(dir, "icons", "sollight-"+iconVersion+".ico")
+	if b, err := os.ReadFile(f); err == nil && len(b) == len(iconFile) {
+		return f + ",0"
+	}
+	os.MkdirAll(filepath.Dir(f), 0o755)
+	if os.WriteFile(f+".tmp", iconFile, 0o644) == nil && os.Rename(f+".tmp", f) == nil {
+		return f + ",0"
+	}
+	return exe + ",0"
+}
+
 // tagWindow sets the taskbar ID, the name and the icon for one window.
-func tagWindow(hwnd uintptr, exe string) bool {
+func tagWindow(hwnd uintptr, exe, icon string) bool {
 	var obj *struct{ vtbl *[8]uintptr }
 	if r, _, _ := procSHGetPropertyStoreForWindow.Call(hwnd, uintptr(unsafe.Pointer(&iidPropertyStore)), uintptr(unsafe.Pointer(&obj))); r != 0 || obj == nil {
 		return false
@@ -64,19 +85,20 @@ func tagWindow(hwnd uintptr, exe string) bool {
 	// the name, command and icon first: Windows reads them when the ID changes
 	set(2, `"`+exe+`"`)   // RelaunchCommand (pinning it starts Sol Light)
 	set(4, "Sol Light")   // RelaunchDisplayNameResource
-	set(3, exe+",0")      // RelaunchIconResource: the icon inside SolLight.exe
+	set(3, icon)          // RelaunchIconResource
 	set(5, solLightAppID) // ID
 	return true
 }
 
 // watchWindowIDs keeps giving new Sol Light windows their own taskbar button, for as long as
 // the app runs.
-func watchWindowIDs() {
+func watchWindowIDs(dir string) {
 	appIDOnce.Do(func() {
 		exe, err := os.Executable()
 		if err != nil {
 			return
 		}
+		icon := taskbarIcon(dir, exe)
 		go func() {
 			runtime.LockOSThread()
 			procCoInitializeEx.Call(0, 2) // COINIT_APARTMENTTHREADED
@@ -84,7 +106,7 @@ func watchWindowIDs() {
 			for i := 0; ; i++ {
 				eachWindow(func(hwnd uintptr) {
 					if done[hwnd] {
-						giveIcon(hwnd, false)
+						giveIcon(hwnd, i%10 == 0) // and now and then without asking, in case reading it fails
 						return
 					}
 					cls := make([]uint16, 64)
@@ -92,7 +114,7 @@ func watchWindowIDs() {
 					if syscall.UTF16ToString(cls) != "Chrome_WidgetWin_1" || !isSolLightTitle(windowText(hwnd)) {
 						return
 					}
-					if tagWindow(hwnd, exe) {
+					if tagWindow(hwnd, exe, icon) {
 						done[hwnd] = true
 						giveIcon(hwnd, true)
 					}
