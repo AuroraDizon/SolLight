@@ -40,7 +40,7 @@ type cdpConn struct {
 	wait    map[int]func(json.RawMessage, bool)
 	pageURL map[string]string // session → URL of the page's main frame
 	pageID  map[string]string // session → the page's main frame id
-	frames  map[string]bool   // frames placed directly in a Sol Light page
+	frames  map[string]bool   // Browse panel frames (see Page.frameNavigated)
 }
 
 func newCDP(w io.WriteCloser, r io.Reader, origin string) *cdpConn {
@@ -146,9 +146,15 @@ func (c *cdpConn) event(m cdpMsg) {
 		c.mu.Unlock()
 	case "Page.frameNavigated":
 		var p struct {
-			Frame struct{ ID, ParentID, URL string }
+			Frame struct{ ID, ParentID, URL, Name string }
 		}
 		json.Unmarshal(m.Params, &p)
+		c.mu.Lock()
+		// the Browse panel: the frame named "slbrowse" placed directly in a Sol Light page
+		if p.Frame.Name == "slbrowse" && c.ours(m.SessionID) && p.Frame.ParentID == c.pageID[m.SessionID] {
+			c.frames[p.Frame.ID] = true
+		}
+		c.mu.Unlock()
 		if p.Frame.ParentID == "" {
 			c.mu.Lock()
 			if _, ok := c.pageURL[m.SessionID]; ok {
@@ -156,14 +162,6 @@ func (c *cdpConn) event(m cdpMsg) {
 			}
 			c.mu.Unlock()
 		}
-	case "Page.frameAttached":
-		var p struct{ FrameID, ParentFrameID string }
-		json.Unmarshal(m.Params, &p)
-		c.mu.Lock()
-		if c.ours(m.SessionID) && p.ParentFrameID == c.pageID[m.SessionID] {
-			c.frames[p.FrameID] = true
-		}
-		c.mu.Unlock()
 	case "Page.frameDetached":
 		var p struct{ FrameID, Reason string }
 		json.Unmarshal(m.Params, &p)
