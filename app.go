@@ -377,7 +377,7 @@ func (d *Desk) windowURL() string {
 }
 
 // iconVersion goes up whenever the program's icon changes.
-const iconVersion = "5"
+const iconVersion = "6"
 
 func (d *Desk) refreshIconsOnce() {
 	mark := filepath.Join(d.dir, "icon-version")
