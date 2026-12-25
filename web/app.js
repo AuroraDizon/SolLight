@@ -405,6 +405,7 @@ function busy(btn, text){ const old = btn.textContent; btn.disabled = true; btn.
 
 async function boot(){
   const st = await Device.init();
+  if (typeof Browse !== "undefined") Browse.recheck();
   if (st === "closed") return gate("This window has lost its key. Close it and open Sol Light again from its icon.");
   if (!Device.desktop && !Device.app && "serviceWorker" in navigator && isSecureContext) navigator.serviceWorker.register("/sw.js").catch(() => {});
   const lock = await Device.lockState();

@@ -101,23 +101,23 @@ func windowBrowsers() []browserInfo {
 
 // openWindow opens Sol Light in an app window of the chosen browser (pref: "edge", "brave",
 // "chrome"; empty means Edge), falling back to the others, then to the default browser.
-func openWindow(url, profile, pref string) (*exec.Cmd, error) {
+func openWindow(url, profile, pref string) (*winProc, error) {
 	for _, id := range windowOrder(pref) {
 		p := windowBrowserPath(id)
 		if p == "" {
 			continue
 		}
-		cmd := exec.Command(p, "--app="+url, "--user-data-dir="+profile, "--no-first-run", "--no-default-browser-check", "--autoplay-policy=no-user-gesture-required",
+		w, err := startWindow(p, []string{"--app=" + url, "--user-data-dir=" + profile, "--no-first-run", "--no-default-browser-check", "--autoplay-policy=no-user-gesture-required",
 			"--disable-background-timer-throttling", "--disable-renderer-backgrounding",
 			"--disable-backgrounding-occluded-windows", "--disable-sync", "--window-size=1320,880",
 			// lighter: no extensions, no background services, no spare process waiting around
 			"--disable-extensions", "--disable-component-extensions-with-background-pages",
 			"--disable-default-apps", "--disable-domain-reliability", "--no-pings", "--disable-breakpad", "--disable-background-mode",
-			"--disable-features=CalculateNativeWinOcclusion,IntensiveWakeUpThrottling,SpareRendererForSitePerProcess,MediaRouter,DialMediaRouteProvider,Translate,OptimizationHints,AutofillServerCommunication,InterestFeedContentSuggestions,msEdgeShopping,msUndersideButton,EdgeCollections,msEdgeSidebarV2")
-		if err := cmd.Start(); err != nil {
+			"--disable-features=CalculateNativeWinOcclusion,IntensiveWakeUpThrottling,SpareRendererForSitePerProcess,MediaRouter,DialMediaRouteProvider,Translate,OptimizationHints,AutofillServerCommunication,InterestFeedContentSuggestions,msEdgeShopping,msUndersideButton,EdgeCollections,msEdgeSidebarV2"}, url)
+		if err != nil {
 			continue
 		}
-		return cmd, nil
+		return w, nil
 	}
 	return nil, shellOpen(url)
 }

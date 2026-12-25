@@ -11,6 +11,8 @@ const Links = (() => {
   /* inWindow: a plain window (no tabs or address bar) of the browser Sol Light's own window uses */
   function open(url, inWindow){
     if (!/^https?:\/\//i.test(url)) return;
+    // "Inside Sol Light" chosen under Open links in
+    if (!inWindow && S.set.browser === "window" && typeof Browse !== "undefined" && Browse.can()) return Browse.open(url);
     if (Device.desktop){
       fetch("/api/local/open", {method: "POST", credentials: "same-origin", headers: {"Content-Type": "application/json"}, body: JSON.stringify({url, browser: inWindow ? "window" : S.set.browser || "auto"})})
         .then(r => { if (!r.ok) throw 0; }).catch(() => window.open(url, "_blank", "noopener"));
@@ -134,7 +136,7 @@ const Links = (() => {
         el("option", {value: "auto", selected: cur === "auto"}, hasBrave ? "Brave" : `Windows default${j.default ? " (" + j.default + ")" : ""}`),
         el("option", {value: "default", selected: cur === "default"}, `Windows default${j.default ? " (" + j.default + ")" : ""}`),
         ...j.browsers.filter(b => !(hasBrave && b.id === "brave")).map(b => el("option", {value: b.id, selected: cur === b.id}, b.name)),
-        (Device.info.windowBrowsers || []).length ? el("option", {value: "window", selected: cur === "window"}, "A Sol Light window") : null);
+        (Device.info.windowBrowsers || []).length ? el("option", {value: "window", selected: cur === "window"}, typeof Browse !== "undefined" && Browse.can() ? "Inside Sol Light" : "A Sol Light window") : null);
     }).catch(() => {});
     return el("div", {class: "setrow"}, el("label", {}, "Open links in"), sel);
   }

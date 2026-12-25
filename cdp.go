@@ -1,0 +1,282 @@
+package main
+
+// In-window browsing: Sol Light's window is a Chromium browser that Sol Light starts with a private
+// control pipe (DevTools protocol over two inherited pipes, never a network port). Through it,
+// web pages shown in Sol Light's Browse view (an iframe of Sol Light's own page) have their
+// "don't show me inside another page" rules (X-Frame-Options, CSP frame-ancestors) lifted, for
+// that frame only: other frames and windows keep them. A small helper is added to those frames
+// so Sol Light's address bar can show where the page is and send back/forward/reload.
+
+import (
+	"bufio"
+	"encoding/base64"
+	"encoding/json"
+	"io"
+	"log"
+	"os"
+	"strings"
+	"sync"
+	"sync/atomic"
+)
+
+var cdpDebug = os.Getenv("SOLLIGHT_CDP_DEBUG") != ""
+
+type cdpMsg struct {
+	ID        int             `json:"id,omitempty"`
+	Method    string          `json:"method,omitempty"`
+	Params    json.RawMessage `json:"params,omitempty"`
+	Result    json.RawMessage `json:"result,omitempty"`
+	Error     json.RawMessage `json:"error,omitempty"`
+	SessionID string          `json:"sessionId,omitempty"`
+}
+
+type cdpConn struct {
+	w      io.WriteCloser
+	origin string // Sol Light's own page, like http://127.0.0.1:47841
+	ok     atomic.Bool
+
+	mu      sync.Mutex
+	id      int
+	wait    map[int]func(json.RawMessage, bool)
+	pageURL map[string]string // session → URL of the page's main frame
+	pageID  map[string]string // session → the page's main frame id
+	frames  map[string]bool   // frames placed directly in a Sol Light page
+}
+
+func newCDP(w io.WriteCloser, r io.Reader, origin string) *cdpConn {
+	c := &cdpConn{w: w, origin: origin, wait: map[int]func(json.RawMessage, bool){},
+		pageURL: map[string]string{}, pageID: map[string]string{}, frames: map[string]bool{}}
+	go c.read(r)
+	c.call("", "Fetch.enable", map[string]any{"patterns": []any{map[string]any{"resourceType": "Document", "requestStage": "Response"}}}, nil)
+	c.call("", "Target.setAutoAttach", map[string]any{"autoAttach": true, "waitForDebuggerOnStart": false, "flatten": true}, func(_ json.RawMessage, ok bool) {
+		c.ok.Store(ok)
+	})
+	return c
+}
+
+func (c *cdpConn) call(sess, method string, params any, cb func(json.RawMessage, bool)) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.id++
+	m := map[string]any{"id": c.id, "method": method, "params": params}
+	if sess != "" {
+		m["sessionId"] = sess
+	}
+	if cb != nil {
+		c.wait[c.id] = cb
+	}
+	b, _ := json.Marshal(m)
+	if _, err := c.w.Write(append(b, 0)); err != nil {
+		c.ok.Store(false)
+	}
+}
+
+func (c *cdpConn) ours(sess string) bool {
+	return strings.HasPrefix(c.pageURL[sess], c.origin+"/")
+}
+
+func (c *cdpConn) read(r io.Reader) {
+	defer c.ok.Store(false)
+	br := bufio.NewReaderSize(r, 1<<20)
+	for {
+		line, err := br.ReadBytes(0)
+		if err != nil {
+			return
+		}
+		var m cdpMsg
+		if json.Unmarshal(line[:len(line)-1], &m) != nil {
+			continue
+		}
+		if m.ID != 0 {
+			c.mu.Lock()
+			cb := c.wait[m.ID]
+			delete(c.wait, m.ID)
+			c.mu.Unlock()
+			if cb != nil {
+				cb(m.Result, m.Error == nil)
+			}
+			continue
+		}
+		if cdpDebug {
+			log.Printf("cdp %s %s %.200s", m.SessionID, m.Method, m.Params)
+		}
+		c.event(m)
+	}
+}
+
+func (c *cdpConn) event(m cdpMsg) {
+	switch m.Method {
+	case "Target.attachedToTarget":
+		var p struct {
+			SessionID          string
+			TargetInfo         struct{ TargetID, Type, URL string }
+			WaitingForDebugger bool
+		}
+		json.Unmarshal(m.Params, &p)
+		switch p.TargetInfo.Type {
+		case "page":
+			c.mu.Lock()
+			c.pageURL[p.SessionID] = p.TargetInfo.URL
+			c.pageID[p.SessionID] = p.TargetInfo.TargetID
+			c.mu.Unlock()
+			c.call(p.SessionID, "Page.enable", map[string]any{}, nil)
+			c.call(p.SessionID, "Target.setAutoAttach", map[string]any{"autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true}, nil)
+		case "iframe":
+			c.mu.Lock()
+			mine := c.ours(m.SessionID) && c.frames[p.TargetInfo.TargetID]
+			c.mu.Unlock()
+			if mine {
+				c.call(p.SessionID, "Page.enable", map[string]any{}, nil)
+				c.call(p.SessionID, "Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": browseHelper(c.origin), "worldName": "sollight", "runImmediately": true}, func(r json.RawMessage, ok bool) {
+					if cdpDebug {
+						log.Printf("cdp helper added: %v %s", ok, r)
+					}
+				})
+			}
+		}
+		if p.WaitingForDebugger {
+			c.call(p.SessionID, "Runtime.runIfWaitingForDebugger", map[string]any{}, nil)
+		}
+	case "Target.detachedFromTarget":
+		var p struct{ SessionID string }
+		json.Unmarshal(m.Params, &p)
+		c.mu.Lock()
+		delete(c.pageURL, p.SessionID)
+		delete(c.pageID, p.SessionID)
+		c.mu.Unlock()
+	case "Page.frameNavigated":
+		var p struct {
+			Frame struct{ ID, ParentID, URL string }
+		}
+		json.Unmarshal(m.Params, &p)
+		if p.Frame.ParentID == "" {
+			c.mu.Lock()
+			if _, ok := c.pageURL[m.SessionID]; ok {
+				c.pageURL[m.SessionID] = p.Frame.URL
+			}
+			c.mu.Unlock()
+		}
+	case "Page.frameAttached":
+		var p struct{ FrameID, ParentFrameID string }
+		json.Unmarshal(m.Params, &p)
+		c.mu.Lock()
+		if c.ours(m.SessionID) && p.ParentFrameID == c.pageID[m.SessionID] {
+			c.frames[p.FrameID] = true
+		}
+		c.mu.Unlock()
+	case "Page.frameDetached":
+		var p struct{ FrameID, Reason string }
+		json.Unmarshal(m.Params, &p)
+		if p.Reason == "swap" { // moved into its own process: still the same frame
+			return
+		}
+		c.mu.Lock()
+		delete(c.frames, p.FrameID)
+		c.mu.Unlock()
+	case "Fetch.requestPaused":
+		c.paused(m)
+	}
+}
+
+type cdpHeader struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+// paused: a page is about to load into some frame. Only frames placed directly in Sol Light's
+// own page get the framing rules lifted; everything else goes through untouched.
+func (c *cdpConn) paused(m cdpMsg) {
+	var p struct {
+		RequestID          string
+		FrameID            string
+		ResponseStatusCode int
+		ResponseHeaders    []cdpHeader
+	}
+	json.Unmarshal(m.Params, &p)
+	pass := func() { c.call(m.SessionID, "Fetch.continueRequest", map[string]any{"requestId": p.RequestID}, nil) }
+	c.mu.Lock()
+	mine := c.frames[p.FrameID]
+	c.mu.Unlock()
+	hs, changed := liftFrameRules(p.ResponseHeaders)
+	if !mine || !changed || p.ResponseStatusCode < 200 || p.ResponseStatusCode >= 300 && p.ResponseStatusCode < 400 {
+		pass()
+		return
+	}
+	c.call(m.SessionID, "Fetch.getResponseBody", map[string]any{"requestId": p.RequestID}, func(res json.RawMessage, ok bool) {
+		var b struct {
+			Body          string
+			Base64Encoded bool
+		}
+		if !ok || json.Unmarshal(res, &b) != nil {
+			pass()
+			return
+		}
+		if !b.Base64Encoded {
+			b.Body = base64.StdEncoding.EncodeToString([]byte(b.Body))
+		}
+		c.call(m.SessionID, "Fetch.fulfillRequest", map[string]any{"requestId": p.RequestID, "responseCode": p.ResponseStatusCode, "responseHeaders": hs, "body": b.Body}, func(_ json.RawMessage, ok bool) {
+			if !ok {
+				log.Printf("browse: couldn't show a page inside Sol Light")
+			}
+		})
+	})
+}
+
+// liftFrameRules drops X-Frame-Options and the frame-ancestors part of any CSP, and the
+// encoding headers (the body handed back is already unpacked). changed is false when the page
+// had no such rule, so it can pass through as it came.
+func liftFrameRules(in []cdpHeader) (out []cdpHeader, changed bool) {
+	for _, h := range in {
+		switch strings.ToLower(h.Name) {
+		case "x-frame-options":
+			changed = true
+			continue
+		case "content-security-policy":
+			var keep []string
+			for _, d := range strings.Split(h.Value, ";") {
+				if f := strings.Fields(d); len(f) > 0 && strings.EqualFold(f[0], "frame-ancestors") {
+					changed = true
+					continue
+				}
+				if strings.TrimSpace(d) != "" {
+					keep = append(keep, strings.TrimSpace(d))
+				}
+			}
+			if len(keep) == 0 {
+				continue
+			}
+			h.Value = strings.Join(keep, "; ")
+		case "content-encoding", "content-length", "transfer-encoding":
+			continue
+		}
+		out = append(out, h)
+	}
+	if out == nil {
+		out = []cdpHeader{}
+	}
+	return out, changed
+}
+
+// browseHelper runs (apart from the page's own scripts) in pages shown in Browse: it tells Sol
+// Light where the page is, takes back/forward/reload from Sol Light, and keeps links that would
+// open a new window in the same view.
+func browseHelper(origin string) string {
+	o, _ := json.Marshal(origin)
+	return `(() => {
+  if (window.parent !== window.top || window === window.top) return;
+  const O = ` + string(o) + `;
+  let last = "";
+  const tell = () => { const s = location.href + "\n" + document.title; if (s !== last){ last = s; try { parent.postMessage({slBrowse: 1, url: location.href, title: document.title}, O); } catch {} } };
+  setInterval(tell, 600); addEventListener("DOMContentLoaded", tell); addEventListener("load", tell); tell();
+  addEventListener("message", e => {
+    if (e.origin !== O || !e.data || !e.data.slBrowseCmd) return;
+    const c = e.data.slBrowseCmd;
+    if (c === "back") history.back(); else if (c === "forward") history.forward(); else if (c === "reload") location.reload();
+  });
+  addEventListener("click", e => {
+    const a = e.target.closest && e.target.closest("a[target=_blank][href^='http']");
+    if (!a || e.ctrlKey || e.shiftKey || e.metaKey || e.button !== 0 || e.defaultPrevented) return;
+    e.preventDefault(); location.href = a.href;
+  }, true);
+})();`
+}

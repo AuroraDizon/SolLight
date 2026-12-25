@@ -17,7 +17,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -89,8 +88,8 @@ type Desk struct {
 	uiLast             time.Time
 	updated, updFailed string // one-click updates: just updated to / went back from this version
 	updMarked          bool
-	win                *exec.Cmd // the window's browser, while it's open
-	switching          bool      // the window is being reopened in another browser: don't quit
+	win                *winProc // the window's browser, while it's open
+	switching          bool     // the window is being reopened in another browser: don't quit
 	actMu              sync.Mutex
 	actAt              time.Time
 	actVal             Activity
@@ -192,7 +191,7 @@ func (d *Desk) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"games": d.cfg.Games, "media": d.cfg.Media, "dataDir": d.dir, "protected": strings.HasPrefix(d.cfg.DeviceKey, "dpapi:") || dpapiAvailable(),
 			"activitySupported": activitySupported(), "elevated": isElevated(), "os": runtime.GOOS,
 			"updated": d.updated, "updateFailed": d.updFailed, "updateAsset": updateAsset(),
-			"windowBrowser": d.cfg.WindowBrowser, "windowBrowsers": windowBrowsers(), "windowDefault": usualWindowBrowser()}
+			"browse": d.win.canBrowse(), "windowBrowser": d.cfg.WindowBrowser, "windowBrowsers": windowBrowsers(), "windowDefault": usualWindowBrowser()}
 		if _, err := os.Stat(filepath.Join(d.dir, "carry.json")); err == nil {
 			out["carry"] = true
 		}
@@ -374,8 +373,8 @@ func (d *Desk) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		jsonOut(w, 200, map[string]bool{"ok": true})
 		go func() {
 			time.Sleep(500 * time.Millisecond)
-			if old != nil && old.Process != nil {
-				old.Process.Kill()
+			if old != nil {
+				old.Kill()
 			}
 			time.Sleep(time.Second)
 			d.showWindow()

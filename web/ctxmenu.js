@@ -74,7 +74,8 @@ const CtxMenu = (() => {
     const items = [];
     if (link && LinkPlay.parse(link.href)?.kind && !["open", "unknown"].includes(LinkPlay.parse(link.href).kind)) items.push(item("▶ Play in Sol Light", "", () => LinkPlay.open(link.href)));
     if (link) items.push(item("Open in the browser", "", () => Links.open(link.href)),
-      Device.desktop && (Device.info.windowBrowsers || []).length ? item("Open in a Sol Light window", "", () => Links.open(link.href, true)) : null, item("Copy link", "", () => copyText(link.href).then(ok => toast(ok ? "Link copied." : "Couldn't copy."))), "sep");
+      typeof Browse !== "undefined" && Browse.can() ? item("Open inside Sol Light", "", () => Browse.open(link.href))
+        : Device.desktop && (Device.info.windowBrowsers || []).length ? item("Open in a Sol Light window", "", () => Links.open(link.href, true)) : null, item("Copy link", "", () => copyText(link.href).then(ok => toast(ok ? "Link copied." : "Couldn't copy."))), "sep");
     if (ed){
       items.push(item("Undo", "Ctrl+Z", () => { restore(); document.execCommand("undo"); }),
         item("Redo", "Ctrl+Y", () => { restore(); document.execCommand("redo"); }), "sep",

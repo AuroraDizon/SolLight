@@ -89,17 +89,17 @@ func windowBrowsers() []browserInfo {
 // openWindow opens Sol Light in its own app-style window with the chosen browser (pref), or else
 // Chromium, Chrome, Brave, Edge or Vivaldi, with a private profile. Without any of them it opens
 // the default browser.
-func openWindow(url, profile, pref string) (*exec.Cmd, error) {
+func openWindow(url, profile, pref string) (*winProc, error) {
 	for _, id := range windowOrder(pref) {
 		p := windowBrowserPath(id)
 		if p == "" {
 			continue
 		}
-		cmd := exec.Command(p, "--app="+url, "--user-data-dir="+profile, "--no-first-run", "--no-default-browser-check",
+		w, err := startWindow(p, []string{"--app=" + url, "--user-data-dir=" + profile, "--no-first-run", "--no-default-browser-check",
 			"--autoplay-policy=no-user-gesture-required", "--class=sollight", "--window-size=1320,880",
-			"--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows", "--disable-sync")
-		if err := cmd.Start(); err == nil {
-			return cmd, nil
+			"--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows", "--disable-sync"}, url)
+		if err == nil {
+			return w, nil
 		}
 	}
 	fmt.Println("Open this in a browser:", url)

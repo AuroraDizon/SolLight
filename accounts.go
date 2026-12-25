@@ -41,7 +41,7 @@ var edition = "locked"
 const appVersion = "1.0.2"
 
 // appBuild: when this server was built (tools/stamp.sh), shown in Settings next to the version
-const appBuild = "2026-12-24 23:47"
+const appBuild = "2026-12-25 00:08"
 
 var allFeatures = []string{"forum", "notebook", "journal", "watch", "read", "music", "board", "files",
 	"bookmarks", "split", "calls", "voice", "friends", "librarySharing", "linkPreviews", "feedback", "serverFiles", "terminal"}

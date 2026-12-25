@@ -119,9 +119,12 @@ Settings › This device has the Windows extras:
   Microsoft Edge by default, without tabs or an address bar. Pick Brave or Chrome to use that
   instead. Sol Light closes and opens again in the new one, bringing your rooms, settings and
   sign-in along; messages and pictures load again from the server.
-- **Open in a Sol Light window** (right-click any link): opens a web page in a plain window of the
-  same browser, with its own storage kept apart from Sol Light's. Settings › Chat › Open links in
-  can make every link open this way.
+- **Browse** (the globe button at the top): web pages inside Sol Light's window, with an address
+  box (type an address or a search), back, forward and reload. It uses the same browser as the
+  window, so nothing extra is installed. Right-click a link › **Open inside Sol Light**, or set
+  Settings › Chat › Open links in › Inside Sol Light. **–** goes back to Sol Light while the page
+  keeps playing. Some sites don't work inside another page (sign-ins especially); **⧉** opens the
+  page in a plain window of its own instead.
 - **⏻ Close Sol Light** (at the top of Settings) quits it completely, even when it's running in the background. **Sign out**, beside it, logs your account off the device instead.
 
 ---
