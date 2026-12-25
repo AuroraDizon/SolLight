@@ -2181,7 +2181,23 @@ async function fillDevice(sec){
     const i = Device.info;
     const sw = (label, key, on) => el("div", {class:"setrow"}, el("label", {}, label), el("input", {type:"checkbox", class:"switch", checked: on, onchange: async e => {
       await fetch("/api/local/settings", {method:"POST", credentials:"same-origin", headers:{"Content-Type":"application/json"}, body: JSON.stringify({[key]: e.target.checked})}); Device.info[key] = e.target.checked; checkActivity(); }}));
+    // which browser shows Sol Light's window (Chromium-based ones installed here)
+    const wbs = i.windowBrowsers || [], curWB = i.windowBrowser || i.windowDefault;
+    const wbPick = wbs.length > 1 ? el("select", {class: "field", style: "flex:0 1 220px", onchange: async e => {
+      const id = e.target.value, name = wbs.find(x => x.id === id)?.name || id;
+      if (!await ask(`Sol Light will close this window and open again in ${name}. Your rooms, settings and sign-in come along; messages and pictures load again from the server.`, "Switch", "Keep " + (wbs.find(x => x.id === curWB)?.name || "this one"), "Use " + name + "?")){ e.target.value = curWB; return; }
+      try {
+        if (S.dirty){ clearTimeout(markDirty.t); await savePage(); }
+        await Sync.flush().catch(() => {});
+        const carry = await Device.carry();
+        const r = await fetch("/api/local/window-browser", {method: "POST", credentials: "same-origin", headers: {"Content-Type": "application/json"}, body: JSON.stringify({browser: id, carry})});
+        if (!r.ok) throw new Error(safeErr(await r.text()) || "Couldn't switch.");
+        document.body.replaceChildren(el("p", {style: "text-align:center;margin-top:40vh;font-family:var(--f-display);font-size:24px;color:var(--silver)"}, `Opening Sol Light in ${name}…`));
+      } catch (x){ toast(x.message, 6000); e.target.value = curWB; }
+    }}, ...wbs.map(x => el("option", {value: x.id, selected: x.id === curWB || null}, x.name + (x.id === i.windowDefault ? " (usual)" : "")))) : null;
     sec.append(
+      ...(wbPick ? [el("div", {class: "setrow"}, el("label", {}, "Sol Light's window opens in"), wbPick),
+        el("p", {class: "note"}, "Web pages you open in a Sol Light window (right-click a link) use the same browser.")] : []),
       i.activitySupported ? sw("Show the game I'm playing (Steam, Epic, GOG, Xbox, Battle.net, Riot, EA, Ubisoft and other PC games)", "games", i.games) : null,
       i.activitySupported ? sw("Show the movie or show I'm watching (Netflix, Plex, YouTube and others)", "media", i.media) : null,
       i.activitySupported ? el("p", {class:"note"}, "Only the game's or show's name is shared, with the people in your rooms, and only while Sol Light is open. Nothing else about your computer is.") : null,

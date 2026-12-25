@@ -81,6 +81,7 @@ const Crypt = {
 const DB = {
   db: null,
   open(){
+    if (this.db) return Promise.resolve();
     return new Promise((res, rej) => {
       const r = indexedDB.open("sollight", 1);
       r.onupgradeneeded = () => {
@@ -125,6 +126,8 @@ const Device = {
       if (r.status === 401) return "closed";
       if (r.ok){ this.desktop = true; this.info = await r.json(); }
     } catch {}
+    // took over from the window in the other browser: start again so everything reads the carried data
+    if (this.desktop && this.info.carry && await this.takeCarry().catch(e => console.warn("carry", e))){ location.reload(); return new Promise(() => {}); }
     this.app = location.hostname === "sollight.app";
     this.client = localStorage.getItem("sl.client") || randHex(12);
     localStorage.setItem("sl.client", this.client);
@@ -139,6 +142,26 @@ const Device = {
     return "ok";
   },
   hubs: [],
+  /* Sol Light's window moving to another browser (Settings › This device): each browser keeps its
+     own storage, so what this device keeps goes along. The kept data is already locked with this
+     PC's key; messages and files come back from the server. */
+  async carry(){
+    await DB.open();
+    const ls = {}; for (let i = 0; i < localStorage.length; i++){ const k = localStorage.key(i); ls[k] = localStorage.getItem(k); }
+    const kv = [];
+    await DB.tx("kv", "readonly", s => { s.openCursor().onsuccess = e => { const c = e.target.result; if (c){ kv.push([c.key, c.value]); c.continue(); } }; });
+    return {v: 1, ls, kv, outbox: await DB.all("outbox")};
+  },
+  async takeCarry(){
+    const r = await fetch("/api/local/carry", {credentials: "same-origin"}); if (!r.ok) return;
+    const c = await r.json(); if (!c || c.v !== 1) return;
+    await DB.open();
+    await DB.tx("kv", "readwrite", s => { s.clear(); for (const [k, v] of c.kv || []) s.put(v, k); });
+    await DB.tx("outbox", "readwrite", s => { s.clear(); for (const o of c.outbox || []) s.put(o); });
+    await DB.tx("recs", "readwrite", s => { s.clear(); });
+    localStorage.clear(); for (const [k, v] of Object.entries(c.ls || {})) localStorage.setItem(k, v);
+    return true;
+  },
   /* "192.168.1.50" becomes http://192.168.1.50:47901 (home network); a name becomes https:// (Tailscale) */
   normHub(url){
     url = String(url || "").trim().replace(/\/+$/, "").replace(/\/hub\/ping$/, "");

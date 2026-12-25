@@ -45,20 +45,54 @@ func setStartup(on bool, exe string) error {
 	return os.WriteFile(f, []byte("[Desktop Entry]\nType=Application\nName=Sol Light\nExec=\""+exe+"\" --background\nIcon=sol-light\nX-GNOME-Autostart-enabled=true\n"), 0o644)
 }
 
-// openWindow opens Sol Light in its own app-style window with Chromium, Chrome, Brave or Edge
-// (whichever is installed), with a private profile. Without any of them it opens the default browser.
-func openWindow(url, profile string) (*exec.Cmd, error) {
-	names := []string{"chromium", "chromium-browser", "google-chrome", "google-chrome-stable", "brave-browser", "brave", "microsoft-edge", "microsoft-edge-stable", "vivaldi"}
-	if runtime.GOOS == "darwin" {
-		for _, app := range []string{"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge", "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser"} {
-			if _, err := os.Stat(app); err == nil {
-				names = append([]string{app}, names...)
+var windowKinds = []struct {
+	ID, Name string
+	Cmds     []string
+}{
+	{"chromium", "Chromium", []string{"chromium", "chromium-browser"}},
+	{"chrome", "Google Chrome", []string{"google-chrome", "google-chrome-stable"}},
+	{"brave", "Brave", []string{"brave-browser", "brave"}},
+	{"edge", "Microsoft Edge", []string{"microsoft-edge", "microsoft-edge-stable"}},
+	{"vivaldi", "Vivaldi", []string{"vivaldi"}},
+}
+
+func windowBrowserPath(id string) string {
+	for _, k := range windowKinds {
+		if k.ID != id {
+			continue
+		}
+		if runtime.GOOS == "darwin" {
+			app := map[string]string{"chrome": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "edge": "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge", "brave": "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser"}[id]
+			if _, err := os.Stat(app); app != "" && err == nil {
+				return app
+			}
+		}
+		for _, c := range k.Cmds {
+			if p, err := exec.LookPath(c); err == nil {
+				return p
 			}
 		}
 	}
-	for _, n := range names {
-		p, err := exec.LookPath(n)
-		if err != nil {
+	return ""
+}
+
+func windowBrowsers() []browserInfo {
+	var out []browserInfo
+	for _, k := range windowKinds {
+		if windowBrowserPath(k.ID) != "" {
+			out = append(out, browserInfo{k.ID, k.Name})
+		}
+	}
+	return out
+}
+
+// openWindow opens Sol Light in its own app-style window with the chosen browser (pref), or else
+// Chromium, Chrome, Brave, Edge or Vivaldi, with a private profile. Without any of them it opens
+// the default browser.
+func openWindow(url, profile, pref string) (*exec.Cmd, error) {
+	for _, id := range windowOrder(pref) {
+		p := windowBrowserPath(id)
+		if p == "" {
 			continue
 		}
 		cmd := exec.Command(p, "--app="+url, "--user-data-dir="+profile, "--no-first-run", "--no-default-browser-check",
@@ -70,6 +104,16 @@ func openWindow(url, profile string) (*exec.Cmd, error) {
 	}
 	fmt.Println("Open this in a browser:", url)
 	return nil, openURL(url, "")
+}
+
+// openWebWindow shows a web page in a plain window of the chosen browser, with its own profile.
+func openWebWindow(url, profile, pref string) error {
+	for _, id := range windowOrder(pref) {
+		if p := windowBrowserPath(id); p != "" {
+			return exec.Command(p, "--app="+url, "--user-data-dir="+profile, "--no-first-run", "--no-default-browser-check", "--class=sollight-web", "--window-size=1200,860").Start()
+		}
+	}
+	return openURL(url, "")
 }
 
 func flashTaskbar() {}
@@ -149,3 +193,5 @@ func overlayKeep(st overlayPinState) {}
 // intercom: the PC turns its speakers on and up only on Windows
 func loudStart() {}
 func loudStop()  {}
+
+const defaultWindowBrowser = "" // no fixed one on Linux: the first found

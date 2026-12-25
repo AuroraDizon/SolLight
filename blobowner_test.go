@@ -33,8 +33,11 @@ func TestBlobOwners(t *testing.T) {
 	if c := do(bob, "PUT", "1111111111111111", "evil"); c == 200 {
 		t.Fatal("bob replaced ann's file")
 	}
-	if c := do(ann, "PUT", "1111111111111111", "again"); c == 200 {
-		t.Fatal("a stored file was replaced")
+	if c := do(ann, "PUT", "1111111111111111", "again"); c != 200 {
+		t.Fatalf("resending her own file: %d", c)
+	}
+	if b, _ := os.ReadFile(filepath.Join(h.roomDir(room), "blobs", "1111111111111111")); string(b) != "sealed" {
+		t.Fatalf("a stored file changed: %q", b)
 	}
 	// a big file in pieces
 	if c := do(ann, "PUT", "2222222222222222/0", "p0"); c != 200 {

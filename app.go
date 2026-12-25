@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -75,6 +76,8 @@ type DeskCfg struct {
 	Games       bool       `json:"shareGames"`
 	Media       bool       `json:"shareMedia"`
 	PCFolders   []fileRoot `json:"pcFolders,omitempty"` // this PC's folders shown in Server files (pcfiles.go)
+	// WindowBrowser: which browser shows Sol Light's window ("" = the usual: Edge on Windows)
+	WindowBrowser string `json:"windowBrowser,omitempty"`
 }
 
 type Desk struct {
@@ -86,6 +89,8 @@ type Desk struct {
 	uiLast             time.Time
 	updated, updFailed string // one-click updates: just updated to / went back from this version
 	updMarked          bool
+	win                *exec.Cmd // the window's browser, while it's open
+	switching          bool      // the window is being reopened in another browser: don't quit
 	actMu              sync.Mutex
 	actAt              time.Time
 	actVal             Activity
@@ -186,7 +191,11 @@ func (d *Desk) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		out := map[string]any{"desktop": true, "keepRunning": d.cfg.KeepRunning, "startup": d.cfg.Startup,
 			"games": d.cfg.Games, "media": d.cfg.Media, "dataDir": d.dir, "protected": strings.HasPrefix(d.cfg.DeviceKey, "dpapi:") || dpapiAvailable(),
 			"activitySupported": activitySupported(), "elevated": isElevated(), "os": runtime.GOOS,
-			"updated": d.updated, "updateFailed": d.updFailed, "updateAsset": updateAsset()}
+			"updated": d.updated, "updateFailed": d.updFailed, "updateAsset": updateAsset(),
+			"windowBrowser": d.cfg.WindowBrowser, "windowBrowsers": windowBrowsers(), "windowDefault": usualWindowBrowser()}
+		if _, err := os.Stat(filepath.Join(d.dir, "carry.json")); err == nil {
+			out["carry"] = true
+		}
 		d.mu.Unlock()
 		jsonOut(w, 200, out)
 	case p == "/api/local/devicekey":
@@ -310,11 +319,81 @@ func (d *Desk) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			fail(w, 400, "That isn't a web link.")
 			return
 		}
+		if b.Browser == "window" { // a plain window of the browser Sol Light uses, with its own profile
+			d.mu.Lock()
+			prof, pref := d.webProfile(), d.cfg.WindowBrowser
+			d.mu.Unlock()
+			if err := openWebWindow(u.String(), prof, pref); err != nil {
+				fail(w, 500, err.Error())
+				return
+			}
+			jsonOut(w, 200, map[string]bool{"ok": true})
+			return
+		}
 		if err := openURL(u.String(), b.Browser); err != nil {
 			fail(w, 500, err.Error())
 			return
 		}
 		jsonOut(w, 200, map[string]bool{"ok": true})
+	case p == "/api/local/window-browser" && r.Method == "POST":
+		// Sol Light's window in another browser. Each browser keeps its own copy of the window's
+		// storage, so the page hands over what this device keeps (carry) and the new window takes
+		// it in when it opens (GET /api/local/carry). The device's stored data is already locked
+		// with this PC's key.
+		var b struct {
+			Browser string
+			Carry   json.RawMessage
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 64<<20)).Decode(&b); err != nil {
+			fail(w, 400, "Bad request")
+			return
+		}
+		ok := b.Browser == ""
+		for _, x := range windowBrowsers() {
+			ok = ok || x.ID == b.Browser
+		}
+		if !ok {
+			fail(w, 400, "That browser isn't on this computer.")
+			return
+		}
+		if b.Browser == usualWindowBrowser() {
+			b.Browser = ""
+		}
+		if len(b.Carry) > 0 {
+			if err := os.WriteFile(filepath.Join(d.dir, "carry.json"), b.Carry, 0o600); err != nil {
+				fail(w, 500, err.Error())
+				return
+			}
+		}
+		d.mu.Lock()
+		d.cfg.WindowBrowser = b.Browser
+		d.switching = true
+		old := d.win
+		d.mu.Unlock()
+		d.save()
+		jsonOut(w, 200, map[string]bool{"ok": true})
+		go func() {
+			time.Sleep(500 * time.Millisecond)
+			if old != nil && old.Process != nil {
+				old.Process.Kill()
+			}
+			time.Sleep(time.Second)
+			d.showWindow()
+			d.mu.Lock()
+			d.switching = false
+			d.mu.Unlock()
+		}()
+	case p == "/api/local/carry": // taken once by the window that opens in the newly chosen browser
+		f := filepath.Join(d.dir, "carry.json")
+		b, err := os.ReadFile(f)
+		if err != nil {
+			jsonOut(w, 200, map[string]any{})
+			return
+		}
+		os.Remove(f)
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Write(b)
 	case p == "/api/local/browsers":
 		list, def := listBrowsers()
 		jsonOut(w, 200, map[string]any{"browsers": list, "default": def})
@@ -389,8 +468,11 @@ func (d *Desk) refreshIconsOnce() {
 }
 
 func (d *Desk) showWindow() {
-	allowClipboard(filepath.Join(d.dir, "window"), d.cfg.UIPort)
-	cmd, err := openWindow(d.windowURL(), filepath.Join(d.dir, "window"))
+	d.mu.Lock()
+	prof, pref := d.windowProfile(), d.cfg.WindowBrowser
+	d.mu.Unlock()
+	allowClipboard(prof, d.cfg.UIPort)
+	cmd, err := openWindow(d.windowURL(), prof, pref)
 	watchWindowIDs()
 	if err != nil {
 		log.Printf("couldn't open a window: %v", err)
@@ -399,13 +481,16 @@ func (d *Desk) showWindow() {
 		return
 	}
 	started := time.Now()
+	d.mu.Lock()
+	d.win = cmd
+	d.mu.Unlock()
 	go func() {
 		cmd.Wait()
 		if time.Since(started) < 5*time.Second {
 			return
 		}
 		d.mu.Lock()
-		keep := d.cfg.KeepRunning
+		keep := d.cfg.KeepRunning || d.switching || d.win != cmd
 		d.mu.Unlock()
 		if !keep {
 			d.quit()
@@ -570,7 +655,7 @@ func main() {
 	if resp, err := c.Get(fmt.Sprintf("http://127.0.0.1:%d/api/ping", d.cfg.UIPort)); err == nil {
 		resp.Body.Close()
 		if tok, err := os.ReadFile(filepath.Join(d.dir, "session3.token")); err == nil && !*noWindow {
-			openWindow(fmt.Sprintf("http://127.0.0.1:%d/auth?t=%s", d.cfg.UIPort, strings.TrimSpace(string(tok))), filepath.Join(d.dir, "window"))
+			openWindow(fmt.Sprintf("http://127.0.0.1:%d/auth?t=%s", d.cfg.UIPort, strings.TrimSpace(string(tok))), d.windowProfile(), d.cfg.WindowBrowser)
 		}
 		return
 	}

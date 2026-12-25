@@ -115,6 +115,13 @@ Settings › This device has the Windows extras:
   in the background after you close its window, so notifications still arrive. Double-click
   `SolLight.exe` to bring the window back. With it off, closing the window quits Sol Light.
 - **Show the game I'm playing / the show I'm watching** in your status (only the name is shared).
+- **Sol Light's window opens in** (shown when Brave or Chrome is installed too): the window is
+  Microsoft Edge by default, without tabs or an address bar. Pick Brave or Chrome to use that
+  instead. Sol Light closes and opens again in the new one, bringing your rooms, settings and
+  sign-in along; messages and pictures load again from the server.
+- **Open in a Sol Light window** (right-click any link): opens a web page in a plain window of the
+  same browser, with its own storage kept apart from Sol Light's. Settings › Chat › Open links in
+  can make every link open this way.
 - **⏻ Close Sol Light** (at the top of Settings) quits it completely, even when it's running in the background. **Sign out**, beside it, logs your account off the device instead.
 
 ---
@@ -186,7 +193,8 @@ cd SolLight-linux
 ```
 
 It installs for your user only (no root needed) and adds Sol Light to your apps menu. It opens in its
-own window if Chromium, Chrome, Brave or Edge is installed, otherwise in your normal browser.
+own window if Chromium, Chrome, Brave or Edge is installed, otherwise in your normal browser. When
+more than one is installed, Settings › This device › Sol Light's window opens in picks which.
 
 ---
 

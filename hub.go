@@ -731,6 +731,10 @@ func (h *Hub) blob(w http.ResponseWriter, r *http.Request, u *User) {
 	switch r.Method {
 	case "PUT":
 		if _, err := os.Stat(path); err == nil {
+			if ownerOf() == u.ID { // sent again after a lost answer: the first copy stays, and that's fine
+				jsonOut(w, 200, map[string]bool{"ok": true})
+				return
+			}
 			fail(w, 409, "A file with that name is already here.")
 			return
 		}

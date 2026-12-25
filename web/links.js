@@ -8,10 +8,11 @@ const Links = (() => {
   const UA = "Mozilla/5.0 (compatible; Sol Light/3; link preview) facebookexternalhit/1.1";
   const can = () => Device.desktop || Net.native();
 
-  function open(url){
+  /* inWindow: a plain window (no tabs or address bar) of the browser Sol Light's own window uses */
+  function open(url, inWindow){
     if (!/^https?:\/\//i.test(url)) return;
     if (Device.desktop){
-      fetch("/api/local/open", {method: "POST", credentials: "same-origin", headers: {"Content-Type": "application/json"}, body: JSON.stringify({url, browser: S.set.browser || "auto"})})
+      fetch("/api/local/open", {method: "POST", credentials: "same-origin", headers: {"Content-Type": "application/json"}, body: JSON.stringify({url, browser: inWindow ? "window" : S.set.browser || "auto"})})
         .then(r => { if (!r.ok) throw 0; }).catch(() => window.open(url, "_blank", "noopener"));
     } else if (window.SolLightAndroid && SolLightAndroid.openUrl){
       SolLightAndroid.openUrl(url);
@@ -132,7 +133,8 @@ const Links = (() => {
       sel.replaceChildren(
         el("option", {value: "auto", selected: cur === "auto"}, hasBrave ? "Brave" : `Windows default${j.default ? " (" + j.default + ")" : ""}`),
         el("option", {value: "default", selected: cur === "default"}, `Windows default${j.default ? " (" + j.default + ")" : ""}`),
-        ...j.browsers.filter(b => !(hasBrave && b.id === "brave")).map(b => el("option", {value: b.id, selected: cur === b.id}, b.name)));
+        ...j.browsers.filter(b => !(hasBrave && b.id === "brave")).map(b => el("option", {value: b.id, selected: cur === b.id}, b.name)),
+        (Device.info.windowBrowsers || []).length ? el("option", {value: "window", selected: cur === "window"}, "A Sol Light window") : null);
     }).catch(() => {});
     return el("div", {class: "setrow"}, el("label", {}, "Open links in"), sel);
   }

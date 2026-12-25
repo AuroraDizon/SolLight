@@ -76,18 +76,35 @@ func unprotectKey(b []byte) ([]byte, error) {
 
 // openWindow opens Sol Light in its own app-style window using Edge (or Chrome),
 // with a private profile so nothing mixes with your normal browsing.
-func openWindow(url, profile string) (*exec.Cmd, error) {
-	var candidates []string
-	for _, base := range []string{os.Getenv("ProgramFiles(x86)"), os.Getenv("ProgramFiles"), os.Getenv("LOCALAPPDATA")} {
-		if base == "" {
-			continue
+// windowBrowsers: the browsers on this PC that can show Sol Light's window (Chromium-based ones,
+// which open a page as an app window). Edge comes with Windows and is the default.
+var windowKinds = []struct{ ID, Name string }{{"edge", "Microsoft Edge"}, {"brave", "Brave"}, {"chrome", "Google Chrome"}}
+
+func windowBrowserPath(id string) string {
+	for _, b := range knownBrowsers {
+		if b.ID == id {
+			return browserPath(b.Rel)
 		}
-		candidates = append(candidates,
-			filepath.Join(base, `Microsoft\Edge\Application\msedge.exe`),
-			filepath.Join(base, `Google\Chrome\Application\chrome.exe`))
 	}
-	for _, p := range candidates {
-		if _, err := os.Stat(p); err != nil {
+	return ""
+}
+
+func windowBrowsers() []browserInfo {
+	var out []browserInfo
+	for _, k := range windowKinds {
+		if windowBrowserPath(k.ID) != "" {
+			out = append(out, browserInfo{k.ID, k.Name})
+		}
+	}
+	return out
+}
+
+// openWindow opens Sol Light in an app window of the chosen browser (pref: "edge", "brave",
+// "chrome"; empty means Edge), falling back to the others, then to the default browser.
+func openWindow(url, profile, pref string) (*exec.Cmd, error) {
+	for _, id := range windowOrder(pref) {
+		p := windowBrowserPath(id)
+		if p == "" {
 			continue
 		}
 		cmd := exec.Command(p, "--app="+url, "--user-data-dir="+profile, "--no-first-run", "--no-default-browser-check", "--autoplay-policy=no-user-gesture-required",
@@ -103,6 +120,17 @@ func openWindow(url, profile string) (*exec.Cmd, error) {
 		return cmd, nil
 	}
 	return nil, shellOpen(url)
+}
+
+// openWebWindow shows a web page in a plain window of the chosen browser: no tabs or address
+// bar, its own profile (kept apart from Sol Light's), so sign-ins there stay there.
+func openWebWindow(url, profile, pref string) error {
+	for _, id := range windowOrder(pref) {
+		if p := windowBrowserPath(id); p != "" {
+			return exec.Command(p, "--app="+url, "--user-data-dir="+profile, "--no-first-run", "--no-default-browser-check", "--window-size=1200,860").Start()
+		}
+	}
+	return shellOpen(url)
 }
 
 func setStartup(on bool, exe string) error {
@@ -257,3 +285,5 @@ func refreshIcons() {
 	shell32 := syscall.NewLazyDLL("shell32.dll")
 	shell32.NewProc("SHChangeNotify").Call(0x08000000, 0, 0, 0) // SHCNE_ASSOCCHANGED
 }
+
+const defaultWindowBrowser = "edge"
