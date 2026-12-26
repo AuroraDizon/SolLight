@@ -58,12 +58,15 @@ type shrinkItem struct {
 	Remote   bool    `json:"remote,omitempty"`
 	Started  int64   `json:"started,omitempty"`
 	Left     int64   `json:"left,omitempty"` // seconds still to go on this one (only once the speed has settled)
+	Gone     bool    `json:"gone,omitempty"` // ready, but the new copy isn't there under its name any more (renamed, moved or deleted by hand)
 
 	dir  string    // local: the folder the video is in
 	auto bool      // Start was pressed while it was still being estimated: it goes in line once it is
 	srv  *srvFiles // remote: the server, and srvPath the folder on it
 	srvP string
 	pr   *shrinkProbe
+
+	deciding bool // a choice is being carried out, so a second click can't start it again
 }
 
 type shrinkEngine struct {
@@ -75,12 +78,16 @@ type shrinkEngine struct {
 	encs    map[string]string // format → the encoder found
 	encsAt  time.Time
 	encWhat string  // "NVIDIA graphics card" …
+	encWhy  string  // there's an NVIDIA card, but it can't be used: what ffmpeg said
 	tmp     string  // where remote work is kept while it's made (the desktop app)
 	rate    float64 // seconds of video done per second, from the last one that ran long enough
+	saved   int64   // bytes saved by "Use the new one" (those videos leave the list, so it's kept here)
 }
 
 var hubShrink = &shrinkEngine{}
 var deskShrink = &shrinkEngine{}
+
+func (e *shrinkEngine) working() bool { e.mu.Lock(); defer e.mu.Unlock(); return e.busy }
 
 func ffmpegOK() bool { return haveTool("ffmpeg") && haveTool("ffprobe") }
 
@@ -113,25 +120,29 @@ func (e *shrinkEngine) encoders() map[string]string {
 		return m
 	}
 	e.mu.Unlock()
-	m := map[string]string{}
-	if ffmpegOK() {
-		for f, list := range encOrder {
-			for _, enc := range list {
-				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-				c := quiet(exec.CommandContext(ctx, toolPath("ffmpeg"), "-hide_banner", "-loglevel", "error", "-nostdin",
-					"-f", "lavfi", "-i", "testsrc2=size=640x360:rate=25", "-frames:v", "10", "-c:v", enc, "-f", "null", "-"))
-				err := c.Run()
-				cancel()
-				if err == nil {
-					m[f] = enc
-					break
-				}
+	m, why := map[string]string{}, ""
+	if !ffmpegOK() {
+		return m // not remembered: it may be on its way
+	}
+	for f, list := range encOrder {
+		for _, enc := range list {
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			c := quiet(exec.CommandContext(ctx, toolPath("ffmpeg"), "-hide_banner", "-loglevel", "error", "-nostdin",
+				"-f", "lavfi", "-i", "testsrc2=size=640x360:rate=25", "-frames:v", "10", "-c:v", enc, "-f", "null", "-"))
+			said, err := c.CombinedOutput()
+			cancel()
+			if err == nil {
+				m[f] = enc
+				break
+			}
+			if enc == "hevc_nvenc" {
+				why = string(said)
 			}
 		}
 	}
 	e.mu.Lock()
 	e.encs, e.encsAt = m, time.Now()
-	e.encWhat = encLabel(m["hevc"])
+	e.encWhat, e.encWhy = encLabel(m["hevc"]), why
 	e.mu.Unlock()
 	return m
 }
@@ -337,7 +348,12 @@ func (e *shrinkEngine) state() map[string]any {
 			left = float64(it.Left)
 		}
 	}
-	out := map[string]any{"items": e.items, "busy": e.busy}
+	// copies, because the answer is written out after the lock is let go
+	list := make([]shrinkItem, len(e.items))
+	for i, it := range e.items {
+		list[i] = *it
+	}
+	out := map[string]any{"items": list, "busy": e.busy, "saved": e.saved}
 	if e.rate > 0 {
 		var waiting float64
 		for _, it := range e.items {
@@ -379,6 +395,9 @@ func (e *shrinkEngine) set(it *shrinkItem, f func()) {
 // add: videos to look at; each is checked and an estimate made, then they wait for Start
 func (e *shrinkEngine) add(items []*shrinkItem) {
 	e.mu.Lock()
+	if len(e.items) == 0 {
+		e.saved = 0 // a new list
+	}
 	for _, it := range items {
 		it.ID, it.State = randHex(6), "estimating"
 		e.items = append(e.items, it)
@@ -723,25 +742,76 @@ func (e *shrinkEngine) convert(ctx context.Context, it *shrinkItem) {
 	e.set(it, func() { it.State, it.NewSize, it.NewName, it.Progress, it.Why = "ready", st.Size(), name, 1, "" })
 }
 
-// decide: what happens with a finished video. use: the original goes and the new copy takes its name
-func (e *shrinkEngine) decide(id, choice string) error {
+// drop: one video off the list (a new slice, so nothing that's going through the old one is disturbed)
+func (e *shrinkEngine) drop(it *shrinkItem) {
+	keep := make([]*shrinkItem, 0, len(e.items))
+	for _, x := range e.items {
+		if x != it {
+			keep = append(keep, x)
+		}
+	}
+	e.items = keep
+}
+
+// look: how big a file in the video's folder is now, or -1 when it isn't there
+func (it *shrinkItem) look(name string) (int64, error) {
+	if it.srv == nil {
+		st, err := os.Stat(filepath.Join(it.dir, name))
+		if os.IsNotExist(err) {
+			return -1, nil
+		} else if err != nil {
+			return 0, err
+		}
+		return st.Size(), nil
+	}
+	es, err := it.srv.list(it.srvP)
+	if err != nil {
+		return 0, err
+	}
+	for _, x := range es {
+		if x.Name == name {
+			return x.Size, nil
+		}
+	}
+	return -1, nil
+}
+
+// decide: what happens with a finished video. use: the original goes and the new copy takes its name.
+// Once it's done the video leaves the list; if it didn't work, it stays there with its choices.
+// People also rename and delete these files by hand, so a name can stand for another file by now (even
+// the new copy, renamed to the original's name). Both are looked at first, and only the files that were
+// worked with are ever touched. gone: the new copy isn't there any more, so it only left the list.
+func (e *shrinkEngine) decide(id, choice string) (gone bool, err error) {
 	e.mu.Lock()
 	it := e.find(id)
+	if it == nil || it.State != "ready" || it.deciding {
+		e.mu.Unlock()
+		return false, errors.New("That one isn't waiting for a choice.")
+	}
+	it.deciding = true
 	e.mu.Unlock()
-	if it == nil || it.State != "ready" {
-		return errors.New("That one isn't waiting for a choice.")
+	defer e.set(it, func() { it.deciding = false })
+	if n, err := it.look(it.NewName); err != nil {
+		return false, fmt.Errorf("couldn't look at the new copy: %v", err)
+	} else if n != it.NewSize {
+		e.set(it, func() { e.drop(it) })
+		return true, nil
 	}
 	base := strings.TrimSuffix(it.Name, filepath.Ext(it.Name))
 	final := base + shrinkExt(it.Name)
 	switch choice {
 	case "use":
+		orig, err := it.look(it.Name)
+		if err != nil {
+			return false, fmt.Errorf("couldn't look at the original: %v", err)
+		}
+		if orig >= 0 && orig != it.Size {
+			return false, fmt.Errorf("%s isn't the file it was when this started, so nothing was deleted. Take it off the list with ✕, or choose Keep both.", it.Name)
+		}
 		if it.srv == nil {
 			nw := filepath.Join(it.dir, it.NewName)
-			if _, err := os.Stat(nw); err != nil {
-				return errors.New("The new copy isn't there any more.")
-			}
 			if err := os.Remove(filepath.Join(it.dir, it.Name)); err != nil && !os.IsNotExist(err) {
-				return fmt.Errorf("couldn't delete the original: %v", err)
+				return false, fmt.Errorf("couldn't delete the original: %v", err)
 			}
 			if _, err := os.Lstat(filepath.Join(it.dir, final)); err == nil {
 				final = it.NewName // a different file already has that name: the new copy keeps its own
@@ -750,8 +820,10 @@ func (e *shrinkEngine) decide(id, choice string) error {
 				final = it.NewName
 			}
 		} else {
-			if err := it.srv.op(map[string]any{"action": "delete", "forever": true, "path": it.srvP, "names": []string{it.Name}}); err != nil {
-				return fmt.Errorf("couldn't delete the original: %v", err)
+			if orig >= 0 {
+				if err := it.srv.op(map[string]any{"action": "delete", "forever": true, "path": it.srvP, "names": []string{it.Name}}); err != nil {
+					return false, fmt.Errorf("couldn't delete the original: %v", err)
+				}
 			}
 			if have, _ := it.srv.names(it.srvP); containsFold(have, final) {
 				final = it.NewName
@@ -760,20 +832,24 @@ func (e *shrinkEngine) decide(id, choice string) error {
 				it.srv.op(map[string]any{"action": "rename", "path": it.srvP, "names": []string{it.NewName}, "name": final})
 			}
 		}
-		e.set(it, func() { it.State, it.NewName = "done", final })
+		e.set(it, func() {
+			it.State, it.NewName = "done", final
+			e.saved += it.Size - it.NewSize
+			e.drop(it)
+		})
 	case "keep":
-		e.set(it, func() { it.State = "kept" })
+		e.set(it, func() { it.State = "kept"; e.drop(it) })
 	case "discard":
 		if it.srv == nil {
 			os.Remove(filepath.Join(it.dir, it.NewName))
 		} else if err := it.srv.op(map[string]any{"action": "delete", "forever": true, "path": it.srvP, "names": []string{it.NewName}}); err != nil {
-			return err
+			return false, err
 		}
-		e.set(it, func() { it.State = "discarded" })
+		e.set(it, func() { it.State = "discarded"; e.drop(it) })
 	default:
-		return errors.New("Bad choice")
+		return false, errors.New("Bad choice")
 	}
-	return nil
+	return false, nil
 }
 
 func containsFold(list []string, s string) bool {
@@ -823,8 +899,14 @@ type shrinkReq struct {
 
 func (e *shrinkEngine) serve(w http.ResponseWriter, r *http.Request, roots []fileRoot, where string) {
 	if r.Method == "GET" {
+		encs := e.encoders() // first: it can take a while, and the list should be as it is now
 		out := e.state()
-		encs := e.encoders()
+		for i, list := 0, out["items"].([]shrinkItem); i < len(list); i++ {
+			if it := &list[i]; it.State == "ready" && it.srv == nil && !it.deciding {
+				n, err := it.look(it.NewName)
+				it.Gone = err == nil && n != it.NewSize
+			}
+		}
 		out["ffmpeg"] = ffmpegOK()
 		out["encoders"] = encs
 		out["where"] = where
@@ -837,6 +919,14 @@ func (e *shrinkEngine) serve(w http.ResponseWriter, r *http.Request, roots []fil
 		if strings.HasSuffix(encs["hevc"], "_nvenc") {
 			if g := gpuName(); g != "" {
 				out["worker"] = g
+			}
+		} else if g := gpuName(); g != "" && encs["hevc"] != "" {
+			e.mu.Lock()
+			why := e.encWhy
+			e.mu.Unlock()
+			out["gpu"], out["gpuWhy"] = g, "ffmpeg couldn't start it"
+			if strings.Contains(strings.ToLower(why), "driver") {
+				out["gpuWhy"] = "its driver is too old for this ffmpeg"
 			}
 		}
 		out["os"] = runtime.GOOS
@@ -918,22 +1008,64 @@ func (e *shrinkEngine) serve(w http.ResponseWriter, r *http.Request, roots []fil
 		}
 		e.mu.Unlock()
 	case "decide":
-		for _, id := range b.IDs {
-			if err := e.decide(id, b.Choice); err != nil {
-				fail(w, 409, err.Error())
-				return
+		var first error
+		gone, bad := 0, 0
+		for _, id := range b.IDs { // one that can't be done doesn't hold up the others
+			g, err := e.decide(id, b.Choice)
+			if err != nil {
+				if bad++; first == nil {
+					first = err
+				}
+			} else if g {
+				gone++
 			}
 		}
-	case "clear": // the finished ones off the list (a video still waiting for a choice stays)
+		if first != nil {
+			msg := first.Error()
+			if bad > 1 {
+				msg += fmt.Sprintf(" (and %d more didn't work)", bad-1)
+			}
+			fail(w, 409, msg)
+			return
+		}
+		out := e.state()
+		out["gone"] = gone
+		jsonOut(w, 200, out)
+		return
+	case "remove": // off the list, whatever became of it; no file is touched
 		e.mu.Lock()
-		keep := e.items[:0]
+		for _, id := range b.IDs {
+			it := e.find(id)
+			if it == nil {
+				continue
+			}
+			if it.ID == e.cur || it.deciding {
+				e.mu.Unlock()
+				fail(w, 409, "That one is being worked on right now. Press Stop first.")
+				return
+			}
+			e.drop(it)
+		}
+		e.mu.Unlock()
+	case "clear": // the finished ones off the list (a video still waiting for a choice stays, if its new copy does)
+		gone := map[string]bool{}
+		for _, it := range e.state()["items"].([]shrinkItem) {
+			if it.State == "ready" {
+				n, err := it.look(it.NewName)
+				gone[it.ID] = err == nil && n != it.NewSize
+			}
+		}
+		e.mu.Lock()
+		keep := make([]*shrinkItem, 0, len(e.items))
 		for _, it := range e.items {
 			switch it.State {
 			case "estimating", "queued", "working", "checking", "sending", "ready", "estimated":
-				keep = append(keep, it)
+				if !gone[it.ID] || it.deciding {
+					keep = append(keep, it)
+				}
 			}
 		}
-		e.items = keep
+		e.items, e.saved = keep, 0
 		e.mu.Unlock()
 	default:
 		fail(w, 400, "Bad request")
@@ -944,7 +1076,7 @@ func (e *shrinkEngine) serve(w http.ResponseWriter, r *http.Request, roots []fil
 
 // ---------------------------------------------------------------- ffmpeg for the Windows app
 
-const ffmpegZip = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip"
+var ffmpegZip = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip"
 
 var ffGet = struct {
 	sync.Mutex
@@ -1002,10 +1134,17 @@ func getFFmpeg(dir string) {
 			if err != nil {
 				return err
 			}
-			out, err := os.Create(filepath.Join(bin, base))
+			// under another name until it's whole, or the app would take a half-written one for ready
+			part := filepath.Join(bin, base+".part")
+			out, err := os.Create(part)
 			if err == nil {
 				_, err = io.Copy(out, rc)
-				out.Close()
+				if cerr := out.Close(); err == nil {
+					err = cerr
+				}
+				if err == nil {
+					err = os.Rename(part, filepath.Join(bin, base))
+				}
 			}
 			rc.Close()
 			if err != nil {
@@ -1018,15 +1157,15 @@ func getFFmpeg(dir string) {
 		}
 		return nil
 	}()
+	deskShrink.mu.Lock()
+	deskShrink.encs = nil // before it says it's done: the page asks again at once
+	deskShrink.mu.Unlock()
 	ffGet.Lock()
 	ffGet.busy = false
 	if err != nil {
 		ffGet.err = err.Error()
 	}
 	ffGet.Unlock()
-	deskShrink.mu.Lock()
-	deskShrink.encs = nil
-	deskShrink.mu.Unlock()
 }
 
 type progressWriter func(int)

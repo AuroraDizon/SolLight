@@ -124,13 +124,15 @@ const BugReport = (() => {
     }));
   }
   const MSG_SEL = ".bubble, .w-bubbles > *, .fo-post .fo-text, .fo-post p, .fo-com, .watch-bubble, .msgs .text";
-  async function shoot(){
+  async function shoot(over){
     await loadShooter();
     const scale = Math.min(devicePixelRatio || 1, 1.5);
     const canvas = await html2canvas(document.body, {
       backgroundColor: getComputedStyle(document.body).backgroundColor || "#000", scale, logging: false, useCORS: true,
       width: innerWidth, height: innerHeight, windowWidth: innerWidth, windowHeight: innerHeight, x: scrollX, y: scrollY,
-      ignoreElements: n => n.id === "overlay" || n.id === "bugBar" || n.id === "toast",
+      // the copy that's drawn starts its fade-in again, and would be caught still invisible
+      onclone: d => { for (const n of d.querySelectorAll("#overlay .scrim")) n.style.animation = "none"; },
+      ignoreElements: n => n.id === "overlay" && !over || n.id === "bugBar" || n.id === "toast",
     });
     // where the chat messages are, to blur them unless the person chooses to show them
     const msgs = [...document.querySelectorAll(MSG_SEL)].map(n => n.getBoundingClientRect())
@@ -147,15 +149,17 @@ const BugReport = (() => {
     ctx.imageSmoothingEnabled = true; ctx.drawImage(t, 0, 0, t.width, t.height, x, y, w, h);
   }
 
-  /* ---- the review screen */
-  async function open(){
+  /* ---- the review screen. from: opened from a button in a window over the app: that window is in the
+     picture too (its name goes along), and from.back brings it back afterwards */
+  async function open(from){
     if (reporting) return;
     if (typeof Server !== "undefined" && !Server.token) return toast("Sign in to your server first; reports go there.");
     reporting = true;
     document.getElementById("bugBar")?.remove();
     let shot = null;
-    try { shot = await shoot(); } catch (e){ console.warn("bug report: no screenshot", e && e.message); }
-    const ctx = context(), logs = logText();
+    try { shot = await shoot(!!from); } catch (e){ console.warn("bug report: no screenshot", e && e.message); }
+    const ctx = context(); if (from) ctx.Open += (ctx.Open ? ", " : "") + from.name;
+    const logs = logText();
     let showMsgs = false, withShot = !!shot, withLogs = true, withCtx = true;
     const boxes = []; // black boxes, in screenshot pixels
     const view = document.createElement("canvas");
@@ -179,7 +183,7 @@ const BugReport = (() => {
     const what = el("textarea", {class: "field", rows: 3, maxlength: 5000, placeholder: "What were you doing? (optional)"});
     const shotBox = el("div", {class: "bug-shot"}, view);
     const err = formErr();
-    S.onModalClose = () => { reporting = false; };
+    S.onModalClose = () => { reporting = false; if (from) setTimeout(() => { if (!$("#overlay").children.length) from.back(); }); };
     modal("Report a bug", body => {
       put(body,
         el("p", {class: "note"}, "Look it over first. This goes only to your own server, where only its admins can read it. Nothing is sent until you press Send."),

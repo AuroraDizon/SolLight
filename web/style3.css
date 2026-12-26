@@ -1168,6 +1168,9 @@ b[data-pcard]:hover,span.who[data-pcard]:hover{text-decoration:underline}
 .shr-row{display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border-radius:10px;background:rgba(255,255,255,.05)}
 .shr-row input{margin-top:4px}
 .shr-dot{width:13px;flex:none}
+.shr-q .btn[aria-pressed="true"]{background:rgba(var(--mine-rgb),.8);color:var(--white);border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.shr-x{flex:none;width:30px;height:30px;padding:0}
+.shr-bug{margin-left:auto}
 .shr-main{flex:1;min-width:0}
 .shr-main b{overflow-wrap:anywhere}
 .shr-st{font-size:.92em;margin-top:2px}
