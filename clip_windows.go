@@ -1,7 +1,7 @@
 package main
 
 // The Windows clipboard, read and written by the app itself, so copy and paste in Sol Light's
-// window (the Terminal above all) never depend on the browser's clipboard permission.
+// window never depend on the browser's clipboard permission.
 
 import (
 	"errors"

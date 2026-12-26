@@ -1,6 +1,7 @@
 "use strict";
 /* Music: a small player that floats in a corner and keeps playing while you use the rest of
-   Sol Light. Opens from the ♪ button at the top; "–" shrinks it, "✕" stops and hides it.
+   Sol Light. Opens from Music in the › menu at the top; "–" shrinks it, "✕" stops and hides it.
+   On phones and upright tablets it isn't floating: it has its own strip above the tabs.
    On the PC the page plays the songs itself. In the Android app a small player inside the app
    (with lock-screen controls) plays them, so the music keeps going with the screen off. */
 
@@ -75,7 +76,7 @@ const Music = (() => {
       // Sol Light was reopened while the phone kept playing: pick the list back up
       if (!queue.length && !s.stopped && s.i >= 0){
         try { queue = JSON.parse(SolLightAndroid.musicQueue() || "[]").map(t => ({lib: t.lib, path: t.path, name: t.name, album: t.album, art: t.artPath || ""})); } catch { queue = []; }
-        if (queue.length){ at = s.i; open = true; draw(); checkActivity(); }
+        if (queue.length){ at = s.i; open = true; mini = narrow(); draw(); checkActivity(); }
       }
       if (s.i >= 0 && s.i < queue.length && s.i !== at) at = s.i;
       if (s.stopped && queue.length){ queue = []; at = -1; changed || draw(); checkActivity(); }
@@ -355,23 +356,40 @@ const Music = (() => {
       !Vault.room ? el("p", {class: "note", style: "margin-top:8px"}, "Playlists stay on this device. Start your journal (Journal tab) and they'll follow you to your other devices too.") : null);
   }
 
+  /* narrow screens: in the page, so it takes its own room and never covers the box you type in (it
+     used to lie right on top of it, large or small) */
+  const narrow = () => innerWidth < 900;
+  function dock(){
+    const b = box(), d = $("#musicDock"); if (!b || !d) return;
+    const to = narrow() ? d : document.body;
+    if (b.parentNode !== to){ if (to === d) d.append(b); else $("#icBox").before(b); return true; }
+  }
+  addEventListener("resize", () => { if (dock()) draw(); });
+  // writing something: the list folds away, to leave room for the chat and the keyboard
+  document.addEventListener("focusin", e => {
+    if (!open || mini || !narrow() || box().contains(e.target)) return;
+    if (e.target.matches("textarea,[contenteditable=true],input:not([type=range]):not([type=checkbox]):not([type=radio]):not([type=color]):not([type=file])") && $("#app").contains(e.target)){ mini = true; draw(); }
+  });
   function draw(){
     const b = box(); if (!b) return;
+    dock();
     $("#musicBtn").hidden = !MediaHub.kind("music").length;
     $("#musicBtn").classList.toggle("on", open || (!!cur() && P.playing()));
     b.hidden = !open;
     if (!open) return;
     const t = cur();
     const playBtn = el("button", {class: "btn icon m-pp", title: P.playing() ? "Pause" : "Play", "aria-label": P.playing() ? "Pause" : "Play", disabled: !t, onclick: () => { mine(); P.toggle(); setTimeout(draw, 200); }}, P.playing() ? "❚❚" : "▶");
+    const slim = mini && narrow(); // one line: the song, back, play, next
+    const step = (label, sign, fn) => el("button", {class: "btn icon", title: label, "aria-label": label, disabled: !t, onclick: fn}, sign);
     const head = el("div", {class: "m-head"},
       t && t.art ? el("img", {class: "m-art", alt: "", src: MediaHub.src(t.lib, t.art)}) : el("div", {class: "m-art noart"}, "♪"),
       el("div", {class: "m-now"}, el("b", {}, t ? t.name : "Nothing playing"), el("small", {}, t ? t.album : "Pick something below")),
-      t ? plusBtn([t]) : null,
+      slim ? [step("Previous", "⏮", prev), playBtn, step("Next", "⏭", next)] : t ? plusBtn([t]) : null,
       el("button", {class: "btn icon", title: mini ? "Show the list" : "Make smaller", "aria-label": mini ? "Show the list" : "Make smaller", onclick: () => { mini = !mini; draw(); }}, mini ? "▴" : "–"),
       el("button", {class: "btn icon", title: "Stop and hide", "aria-label": "Stop and hide", onclick: stop}, "✕"));
     const seek = el("input", {type: "range", id: "mSeek", min: 0, step: 1, max: P.dur() || 0, value: P.pos() || 0, "aria-label": "Position",
       oninput: e => { e.target.dragging = true; }, onchange: e => { mine(); P.seek(+e.target.value); e.target.dragging = false; }});
-    const controls = el("div", {class: "m-ctl"},
+    const controls = slim ? null : el("div", {class: "m-ctl"},
       el("button", {class: "btn icon", title: "Previous", "aria-label": "Previous", disabled: !t, onclick: prev}, "⏮"),
       playBtn,
       el("button", {class: "btn icon", title: "Next", "aria-label": "Next", disabled: !t, onclick: next}, "⏭"),
@@ -393,7 +411,7 @@ const Music = (() => {
       : r && !isVault(r) ? el("div", {class: "m-together"}, el("button", {class: "btn small", title: `Everyone in ${r.title} who joins hears the same song at the same moment`, onclick: () => start(r)}, `🎧 Listen together in ${r.title}`)) : null;
     b.classList.toggle("mini", mini);
     const scroll = b.querySelector(".m-browse")?.scrollTop || 0;
-    b.replaceChildren(...[head, seek, controls, together || !mini ? tog : null, mini ? null : tabs, mini ? null : el("div", {class: "m-browse"}, tab === "library" ? libraryPane() : tab === "queue" ? queuePane() : listsPane())].filter(Boolean));
+    b.replaceChildren(...[head, slim ? null : seek, controls, together || !mini ? tog : null, mini ? null : tabs, mini ? null : el("div", {class: "m-browse"}, tab === "library" ? libraryPane() : tab === "queue" ? queuePane() : listsPane())].filter(Boolean));
     requestAnimationFrame(() => document.documentElement.style.setProperty("--mb-h", (b.offsetHeight || 0) + "px")); // a small call sits above it
     const nb = b.querySelector(".m-browse"); if (nb) nb.scrollTop = scroll;
   }

@@ -569,7 +569,7 @@ async function importInto(room, b){
 function htmlText(html){ const d = document.createElement("div"); d.innerHTML = sanitize(html); d.querySelectorAll("p,div,br,li,h1,h2,h3,blockquote").forEach(x => x.append(" ")); return d.textContent; }
 
 /* ================================================================ running the app */
-/* pop-out windows (PC): the terminal, Server files or Organize menus on their own in a second
+/* pop-out windows (PC): Server files or Organize menus on their own in a second
    window. That window is light: no chat sync, sounds or notifications, only the one tool. */
 const POP = new URLSearchParams(location.search).get("pop") || "";
 const POPTAB = POP.startsWith("tab:") ? POP.slice(4) : ""; // a room tab (Watch, Read, Forum...) on its own
@@ -600,10 +600,10 @@ const popBtn = (what, before) => Device.app || POP ? null : el("button", {class:
 function popClosed(){ if (POP) window.close(); }
 async function startPop(){
   document.body.classList.add("popwin"); applyLook();
-  document.title = {term: "Terminal", files: "Server files", menus: "Organize menus", rmenus: "Organize Read menus", mmenus: "Organize Music menus", link: "Video"}[POP] + " · Sol Light";
+  document.title = {files: "Server files", menus: "Organize menus", rmenus: "Organize Read menus", mmenus: "Organize Music menus", link: "Video"}[POP] + " · Sol Light";
   try { await Server.loadConfig(); } catch {}
   await MediaHub.load();
-  if (POP === "term") Term.open(); else if (POP === "files") ServerFiles.open(); else if (POP === "menus") Watch.organize(); else if (POP === "rmenus") Watch.readOrganize(""); else if (POP === "mmenus") Watch.musicOrganize(""); else if (POP === "link"){ const q = new URLSearchParams(location.search); LinkPlay.open(q.get("u") || "", {at: +q.get("t") || 0}); } else window.close();
+  if (POP === "files") ServerFiles.open(); else if (POP === "menus") Watch.organize(); else if (POP === "rmenus") Watch.readOrganize(""); else if (POP === "mmenus") Watch.musicOrganize(""); else if (POP === "link"){ const q = new URLSearchParams(location.search); LinkPlay.open(q.get("u") || "", {at: +q.get("t") || 0}); } else window.close();
 }
 async function startPopTab(){
   const want = new URLSearchParams(location.search).get("room");
@@ -786,12 +786,7 @@ function roomLayout(room){
   Layout.apply();
 }
 function renderRoomTabs(){
-  const box = $("#roomTabs");
-  box.replaceChildren(...visibleRooms().map(r => {
-    const unread = unreadCount(r);
-    return el("button", {class:"btn roomtab" + (glowRooms.has(r.id) && r !== R() ? " glowing" : ""), role:"tab", "aria-selected": r === R(), onclick: () => selectRoom(r), title: r.title},
-      r.title, unread && r !== R() ? el("span", {class:"badge"}, unread > 9 ? "9+" : String(unread)) : null);
-  }));
+  if (typeof TopBar !== "undefined") TopBar.rooms();
   const total = visibleRooms().reduce((t, r) => t + (r === R() && !document.hidden ? 0 : unreadCount(r)), 0);
   document.title = POPTAB ? (TAB_NAMES[POPTAB] || "Sol Light") + (R() ? " · " + R().title : "") + " · Sol Light" : total ? `(${total}) Sol Light` : "Sol Light";
 }
@@ -1994,7 +1989,7 @@ function squareImage(file, size){
 
 /* ================================================================ files & lightbox */
 let fileTab = "images";
-// the files button at the top opens the Files tab (the drawer stays for rooms that hide the tab)
+// Shared files in the › menu opens the Files tab (the drawer stays for rooms that hide the tab)
 $("#filesBtn").onclick = () => { const r = R(); if (r && !isVault(r) && (r.meta.features || {}).files !== false){ if (innerWidth >= 900) setSide("files"); else setView("files"); } else openFiles(); };
 function roomFiles(r = R()){ return r.list("f:").filter(f => !f.deleted && !f.hidden).sort((a,b) => b.ts - a.ts); }
 function openFiles(){
@@ -2356,7 +2351,7 @@ function audioLangRow(){
       ...opts.map(([v, l]) => el("option", {value: v, selected: cur === v}, l))));
 }
 
-/* the clipboard couldn't be read (the right-click menu's Paste, the terminal's Paste): say why and
+/* the clipboard couldn't be read (the right-click menu's Paste): say why and
    what still works. In the Windows and Linux app the window allows it by itself from the next start. */
 // put text on the clipboard, whichever way this device allows; true if it worked
 async function copyText(t){

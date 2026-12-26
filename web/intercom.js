@@ -162,7 +162,7 @@ const Intercom = (() => {
     if (want && !(await ask(WARN, "Turn the intercom on", "Not now", "Turn on the intercom?"))) return false;
     setSt("on", !!want); if (want && st("loud") === undefined) setSt("loud", true);
     showBtn(); tellPhone();
-    if (want) toast("📢 Intercom is on. Press the intercom button at the top to talk.");
+    if (want) toast("📢 Intercom is on. Open the › menu at the top and press Intercom to talk.");
     return true;
   }
   function section(){

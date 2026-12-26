@@ -72,7 +72,7 @@ const ServerFiles = (() => {
     }
   }
 
-  /* is this person allowed? (shows the 🗂 button in the top bar) */
+  /* is this person allowed? (shows Server files in the › menu) */
   const onlyAdmins = () => toast("Only the server's admins can do that. Managers can move things and make folders.");
   async function check(){
     admin = Server.isAdmin();
@@ -83,7 +83,6 @@ const ServerFiles = (() => {
     makePlaces();
     allowed = srvOK || (Device.desktop && Server.manages());
     const b = $("#sfilesBtn"); if (b) b.hidden = !allowed;
-    if (typeof Term !== "undefined") Term.showButton();
   }
 
   const fmtSize = n => n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(n < 10240 ? 1 : 0) + " KB" : n < 1073741824 ? (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + " MB" : (n / 1073741824).toFixed(2) + " GB";
@@ -249,7 +248,7 @@ const ServerFiles = (() => {
     if (p.pcro) return el("div", {class: "fm-ro"}, "🔒 Read only: this computer doesn't let Sol Light change this folder. Copying from here still works.");
     if (p.os !== "linux") return el("div", {class: "fm-ro"}, "🔒 Read only: the server's account isn't allowed to change files here. On Windows, start the server with “Run at startup” (it then runs as the SYSTEM account), or give its account write access to this folder.");
     const cmd = `sudo sollight --allow-write "${root}"`;
-    return el("div", {class: "fm-ro"}, "🔒 Read only: the server isn't allowed to change files here yet. Run this once in a terminal on the server (or in Terminal), then press ↻:",
+    return el("div", {class: "fm-ro"}, "🔒 Read only: the server isn't allowed to change files here yet. Run this once in a terminal on the server, then press ↻:",
       el("code", {}, cmd),
       el("button", {class: "btn small", onclick: async () => { if (await copyText(cmd)) toast("Copied."); else toast(cmd, 9000); }}, "Copy"));
   }
@@ -733,7 +732,7 @@ const ServerFiles = (() => {
     const path = el("input", {class: "field", placeholder: "full path, like /srv/media or D:\\Media", spellcheck: "false", style: "flex:2 1 220px"});
     const add = el("button", {class: "btn primary", onclick: async () => { if (!path.value.trim()) return toast("Type the folder's full path on the server."); if (await post({action: "add", name: name.value, path: path.value})){ toast("Added."); adminFolders(sec); check(); } }}, "+ Add");
     sec.replaceChildren(
-      el("p", {class: "note"}, "The server folders that can be managed in Server files (the folder button at the top). The server's admins can browse, rename, move, copy, upload, download and delete inside these, and nowhere else."),
+      el("p", {class: "note"}, "The server folders that can be managed in Server files (in the › menu at the top). The server's admins can browse, rename, move, copy, upload, download and delete inside these, and nowhere else."),
       el("div", {class: "setrow", style: "gap:8px;flex-wrap:wrap"}, name, path, add));
     const notYet = media.filter(m => !roots.some(r => r.path === m.path));
     if (notYet.length) sec.append(el("div", {class: "setrow", style: "justify-content:flex-start;flex-wrap:wrap;gap:8px"}, el("span", {class: "note"}, "Quick add:"),

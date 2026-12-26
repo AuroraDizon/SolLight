@@ -91,7 +91,6 @@ const BugReport = (() => {
     const tabs = [];
     try { if (S.view) tabs.push(VIEWS[S.view] || S.view); if (S.side && (innerWidth >= 900 || S.view !== "chat")) tabs.push(VIEWS[S.side] || S.side); } catch {}
     if (document.getElementById("fmView")) tabs.push("Server files");
-    if (document.getElementById("termView")) tabs.push("Terminal");
     return {
       "App version": typeof APP_VERSION !== "undefined" ? APP_VERSION + (typeof APP_BUILD !== "undefined" ? " (build " + APP_BUILD + ")" : "") : "?",
       "Server build": (typeof Server !== "undefined" && Server.cfg?.build) || "?",

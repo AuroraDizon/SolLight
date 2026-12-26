@@ -18,7 +18,7 @@ const Bookmarks = (() => {
     const k = keyOf(room, m), on = !has(room, m);
     save(on ? {k, room: room.id, roomName: room.title, uid: m.uid, author: m.author, ts: m.ts, text: (m.text || "").slice(0, 600),
       files: (m.attachments || []).length, at: Date.now() / 1000} : {...map[k], off: true, at: Date.now() / 1000});
-    toast(on ? "Bookmarked. Find it again with the bookmark button at the top." : "Bookmark removed.");
+    toast(on ? "Bookmarked. Find it again under Bookmarks in the › menu at the top." : "Bookmark removed.");
     if ($("#bmDrawer")) openList();
   }
   function list(){ merge(); return Object.values(map).filter(b => !b.off).sort((a, b) => b.at - a.at); }

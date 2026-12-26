@@ -38,16 +38,16 @@ import (
 // or "open" (Sol Light: the server gives out room access, reachable from the internet).
 var edition = "locked"
 
-const appVersion = "1.0.3"
+const appVersion = "1.0.4"
 
 // appBuild: when this server was built (tools/stamp.sh), shown in Settings next to the version
-const appBuild = "2026-12-26 15:18"
+const appBuild = "2026-12-26 15:40"
 
 var allFeatures = []string{"forum", "notebook", "journal", "watch", "read", "music", "board", "files",
-	"bookmarks", "split", "calls", "voice", "friends", "librarySharing", "linkPreviews", "feedback", "serverFiles", "terminal"}
+	"bookmarks", "split", "calls", "voice", "friends", "librarySharing", "linkPreviews", "feedback", "serverFiles"}
 
 // features that start switched off on a new server
-var featuresOffByDefault = map[string]bool{"files": true, "serverFiles": true, "terminal": true}
+var featuresOffByDefault = map[string]bool{"files": true, "serverFiles": true}
 
 type Friend struct {
 	Code   string `json:"code"`
@@ -216,6 +216,7 @@ func openAccounts(dir string) *Accounts {
 			a.d.Settings.Features[k] = v
 		}
 	}
+	a.d.Settings.Features["terminal"] = false // taken out after 1.0.3; older apps still ask, and show it unless told no
 	if a.d.Settings.Registration == "" {
 		a.d.Settings.Registration = "invite"
 	}
@@ -825,6 +826,7 @@ func (h *Hub) admin(w http.ResponseWriter, r *http.Request, u *User, what string
 		for _, k := range allFeatures {
 			f[k] = s.Features[k]
 		}
+		f["terminal"] = false // for older apps, as above
 		s.Features = f
 		acct.d.Settings = s
 		h.maxMB = s.MaxMB

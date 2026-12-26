@@ -26,8 +26,8 @@ Only the newest release gets fixes. The app tells you when there's a new one.
 - **Sol Light Locked** encrypts rooms end to end, and only answers the home network and Tailscale.
   **Journals** are end-to-end encrypted in both editions.
 - **The open edition** gets HTTPS certificates from Let's Encrypt automatically with `--domain`.
-- **Server files and the Terminal** are for admins only and are off until an admin turns them on.
-  Server files only reaches the folders an admin adds.
+- **Server files** is for admins only and is off until an admin turns it on.
+  It only reaches the folders an admin adds.
 - **The Windows and Linux apps** answer only on this computer (127.0.0.1), and only to their own
   window: other web pages, including other programs' pages on the same computer, are refused.
 - **Links and pictures** from messages, profiles and other servers can't run code in the app.

@@ -119,7 +119,7 @@ Settings › This device has the Windows extras:
   Microsoft Edge by default, without tabs or an address bar. Pick Brave or Chrome to use that
   instead. Sol Light closes and opens again in the new one, bringing your rooms, settings and
   sign-in along; messages and pictures load again from the server.
-- **Browse** (the globe button at the top): web pages inside Sol Light's window, with an address
+- **Browse** (**›** at the top › Browse the web): web pages inside Sol Light's window, with an address
   box (type an address or a search), back, forward and reload. It uses the same browser as the
   window, so nothing extra is installed. Right-click a link › **Open inside Sol Light**, or set
   Settings › Chat › Open links in › Inside Sol Light. **–** goes back to Sol Light while the page
@@ -256,7 +256,7 @@ The server shows it in its window or log when it starts with no accounts
 in the **Setup code** box. It stops working once the first account exists. Through `tailscale serve`
 or a reverse proxy (Caddy, nginx), the code is always asked for.
 
-Make the account, then open the **Admin** panel (the shield button at the top) and go through:
+Make the account, then open the **Admin** panel (**›** at the top › Admin) and go through:
 
 - **Server:** the server's name, who may make accounts (by invite code is the default), a message
   everyone sees, voice channel names, the largest file people may send, and where the data is kept.
@@ -282,7 +282,7 @@ Make the account, then open the **Admin** panel (the shield button at the top) a
   off Settings › Chat › "Show GIFs straight away" on their device; GIFs from others then wait for a
   click. Leave the key empty to keep GIFs off.
 
-- **Intercom** (Settings › Intercom, on each device): hold the 📢 button at the top and talk, and it
+- **Intercom** (Settings › Intercom, on each device): press **›** at the top › **Intercom**, then hold the big button and talk, and it
   plays out loud on the devices of people in the rooms you pick who have it on. It works like an
   emergency intercom: on a phone it plays as an alarm, so it comes through silent mode and Do Not
   Disturb even with the volume turned down (to get through Android's "Total silence" too, allow Sol
@@ -302,6 +302,11 @@ Make the account, then open the **Admin** panel (the shield button at the top) a
   **Earlier versions**: the last 10, kept when someone else edits the page, when you come back to
   it after a pause, and every 10 minutes while you write. Open one to read it, then **Bring this
   version back** if you want it (the version it replaces is kept too).
+- **The top bar:** the room you're in is at the left; press its name for your other rooms (with how
+  many new messages each has) and to join or start one. Everything else is behind the **›** button:
+  video call, voice channels, intercom, friends, music, bookmarks, shared files, Server files, Admin
+  and Settings. Whatever is in use, like music that's playing or a call that's ringing, shows beside
+  the button until it's done.
 - **Your profile:** press your name at the top, then **Edit profile**. You can add a banner (a wide
   picture across the top; a slider picks which part shows), a status line, an about text and up to 8
   links (social media, a website; YouTube, Instagram, Discord and the like get their own sign). The
@@ -475,14 +480,14 @@ To avoid converting on the fly, store videos as MP4 with H.264 video and AAC sou
 file once with, for example:
 `ffmpeg -i "Old movie.avi" -c:v libx264 -crf 20 -c:a aac -b:a 192k "Old movie.mp4"`
 
-### Server files and Terminal (for admins)
+### Server files (for admins)
 
-Two optional tools for whoever runs the server. Both start **switched off**; an admin turns them on in
-**Admin › Features**, and only the server's admins can use them (managers get a smaller Server files:
+An optional tool for whoever runs the server. It starts **switched off**; an admin turns it on in
+**Admin › Features**, and only the server's admins can use all of it (managers get a smaller Server files:
 looking around, moving things to the other side, and making folders). On a PC, **⧉ Pop out** opens
-Server files, the Terminal or Organize menus in a window of its own.
+Server files or Organize menus in a window of its own.
 
-- **Server files** (the folder button at the top) is a two-pane file manager for folders on the
+- **Server files** (**›** at the top › Server files) is a two-pane file manager for folders on the
   server, made for tidying media: rename in place (F2, or ✎; Enter saves and Tab moves on to the next
   file; a deleted extension is put back), **Batch rename** a whole season at once with a live preview (patterns like
   `{show} S{s:2}E{e:2}`, find and replace, tidying away tags like 1080p WEB-DL; extensions always stay), **Fix extensions** (looks inside files whose extension is missing and puts the right one back, with a preview), Undo rename, copy and
@@ -535,16 +540,6 @@ Server files, the Terminal or Organize menus in a window of its own.
   administrator** on the lock bar: Windows asks you to allow it, and Sol Light opens again with
   administrator rights until it closes. A few folders stay locked even then, because Windows keeps them
   for itself. While it runs as administrator, Windows won't let you drag files in from Explorer.
-- **Terminal** (the `>_` button) opens an SSH session to the server's machine (or another machine it
-  can reach) inside the app, with tabs, colour themes and a key row for phones. The machine needs an
-  SSH server: on Ubuntu `sudo apt install openssh-server`; on Windows, Settings › System › Optional
-  features › OpenSSH Server. Leave Machine empty for the server's own machine. The password is typed
-  each time and never saved. The first time a new machine is used, you're shown its key fingerprint to
-  confirm. Paste with **Ctrl+V** (or Ctrl+Shift+V / Shift+Insert) or a **right click**; a right click
-  with text selected copies it instead, and Ctrl+C copies when text is selected. On a phone,
-  press and hold the terminal (or **Paste**) to paste, and **Copy** shows the text so you can pick
-  what to copy. Programs that use the mouse (htop, tmux) need Shift held while you drag to select. The server then refuses to connect if that key ever changes (if you reinstall that machine,
-  delete `known_hosts.json` from the data folder).
 
 ## 8. Letting people reach the server
 
@@ -674,7 +669,7 @@ Nothing to install: reload the page after the server is updated.
 - **Back up** the data folder now and then: `C:\ProgramData\Sol Light Server` (or `… (Open)`) on
   Windows, `/var/lib/sollight` on Linux. Stop the server first for a clean copy. Media folders aren't
   in it.
-- **Back up a single room** from the app: the save button at the top › Save backup. You're asked where
+- **Back up a single room** from the app, on a computer: **›** at the top › Room backup › Save backup. You're asked where
   to save it, so it can go on another drive. "Load a backup into this room" brings it back.
 - **Move the data to another drive:** Admin › Server › **Where the server keeps its data**. Pick an
   empty folder, press **Move the data here**, and restart the server. It copies everything as it
@@ -692,9 +687,9 @@ Nothing to install: reload the page after the server is updated.
 ### Keeping a server safe
 
 - Keep **Registration** on "By invite code" (the default) unless you really want anyone to join.
-- Give **admin** only to people you'd hand the server's keys to. Admins can use Server files and the
-  Terminal when they're switched on, and those reach the server's own files.
-- Leave **Server files** and **Terminal** off (Admin › Features) unless you use them.
+- Give **admin** only to people you'd hand the server's keys to. Admins can use Server files when
+  it's switched on, and that reaches the server's own files.
+- Leave **Server files** off (Admin › Features) unless you use it.
 - On the open edition, use `--domain` so everything goes over HTTPS. Don't forward port 47901 on
   your router: it's plain, unencrypted HTTP.
 - Sol Light Locked only answers the home network and Tailscale. Don't put it behind Tailscale Funnel

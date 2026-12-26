@@ -32,24 +32,13 @@
 <div id="app" hidden>
   <header class="bar glass">
     <div class="brand"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><use href="#ico-mark"/></svg><h1 id="title">Sol Light</h1></div>
-    <div class="rooms" id="roomTabs" role="tablist" aria-label="Rooms"></div>
-    <button class="btn icon" id="addRoom" title="Join or start a room" aria-label="Join or start a room"><svg class="i"><use href="#ico-plus"/></svg></button>
+    <button class="btn" id="roomPick" title="Your rooms" aria-haspopup="true" aria-expanded="false"><span id="roomPickName">Rooms</span><svg class="i chev"><use href="#ico-right"/></svg><span class="badge" id="roomPickN" hidden></span></button>
+    <div class="rooms" id="roomTabs" aria-label="Rooms with something new"></div>
     <div class="people" id="people"></div>
     <nav>
-      <button class="btn icon" id="voiceBtn" title="Voice channels" aria-label="Voice channels"><svg class="i"><use href="#ico-headset"/></svg></button>
-      <button class="btn icon" id="musicBtn" title="Music" aria-label="Music" hidden><svg class="i"><use href="#ico-music"/></svg></button>
-      <button class="btn icon" id="icBtn" title="Intercom" hidden aria-label="Intercom"><svg class="i"><use href="#ico-intercom"/></svg></button>
-      <button class="btn icon" id="callBtn" title="Video call this room" aria-label="Video call"><svg class="i"><use href="#ico-video"/></svg></button>
+      <div id="liveBtns"></div>
       <button class="btn me-btn" id="meBtn" title="Your status"></button>
-      <button class="btn icon" id="browseBtn" title="Browse the web inside Sol Light" aria-label="Browse the web" hidden><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M3 12h18M12 3c2.8 2.6 4 5.6 4 9s-1.2 6.4-4 9c-2.8-2.6-4-5.6-4-9s1.2-6.4 4-9z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button>
-      <button class="btn icon" id="bmBtn" title="Bookmarked messages" aria-label="Bookmarked messages"><svg class="i"><use href="#ico-bookmark"/></svg></button>
-      <button class="btn icon" id="filesBtn" title="Shared files" aria-label="Shared files"><svg class="i"><use href="#ico-image"/></svg></button>
-      <button class="btn icon" id="saveBtn" title="Save or load a backup" aria-label="Save or load a backup"><svg class="i"><use href="#ico-save"/></svg></button>
-      <button class="btn icon" id="friendsBtn" title="Friends" aria-label="Friends"><svg class="i"><use href="#ico-users"/></svg></button>
-      <button class="btn icon" id="sfilesBtn" title="Server files (rename, move, upload on the server)" aria-label="Server files" hidden><svg class="i"><use href="#ico-folder"/></svg></button>
-      <button class="btn icon" id="termBtn" title="Terminal (SSH)" aria-label="Terminal" hidden><span class="tm-ico">&gt;_</span></button>
-      <button class="btn icon" id="adminBtn" title="Admin" aria-label="Admin" hidden><svg class="i"><use href="#ico-shield"/></svg></button>
-      <button class="btn icon" id="settingsBtn" title="Settings" aria-label="Settings"><svg class="i"><use href="#ico-gear"/></svg></button>
+      <button class="btn icon" id="moreBtn" title="Menu" aria-label="Menu" aria-haspopup="true" aria-expanded="false"><svg class="i chev"><use href="#ico-right"/></svg></button>
     </nav>
   </header>
   <div id="netbar" class="netbar" hidden></div>
@@ -160,6 +149,7 @@
     </section>
   </main>
 
+  <div id="musicDock"></div>
   <nav class="tabs glass" id="tabs">
     <button class="btn" data-view="chat"><svg class="i"><use href="#ico-chat"/></svg>Chat</button>
     <button class="btn" data-view="forum"><svg class="i"><use href="#ico-forum"/></svg>Forum</button>
@@ -173,6 +163,31 @@
 </div>
 
 <div id="callBox" hidden></div>
+<div id="roomMenu" class="glass more" hidden aria-label="Rooms">
+  <input id="roomFind" class="field" type="search" placeholder="Find a room" aria-label="Find a room" hidden>
+  <div id="roomList"></div>
+  <button class="more-row add" id="addRoom"><svg class="i"><use href="#ico-plus"/></svg><span class="lb">Join or start a room</span></button>
+</div>
+<div id="moreMenu" class="glass more" hidden aria-label="Menu">
+  <div class="more-g" aria-label="Together">
+    <button class="btn icon" id="callBtn" title="Video call this room" aria-label="Video call"><svg class="i"><use href="#ico-video"/></svg><span class="lb">Video call</span></button>
+    <button class="btn icon" id="voiceBtn" title="Voice channels" aria-label="Voice channels"><svg class="i"><use href="#ico-headset"/></svg><span class="lb">Voice channels</span></button>
+    <button class="btn icon" id="icBtn" title="Intercom" aria-label="Intercom" hidden><svg class="i"><use href="#ico-intercom"/></svg><span class="lb">Intercom</span></button>
+    <button class="btn icon" id="friendsBtn" title="Friends" aria-label="Friends"><svg class="i"><use href="#ico-users"/></svg><span class="lb">Friends</span></button>
+  </div>
+  <div class="more-g" aria-label="Yours">
+    <button class="btn icon" id="musicBtn" title="Music" aria-label="Music" hidden><svg class="i"><use href="#ico-music"/></svg><span class="lb">Music</span></button>
+    <button class="btn icon" id="browseBtn" title="Browse the web inside Sol Light" aria-label="Browse the web" hidden><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M3 12h18M12 3c2.8 2.6 4 5.6 4 9s-1.2 6.4-4 9c-2.8-2.6-4-5.6-4-9s1.2-6.4 4-9z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg><span class="lb">Browse the web</span></button>
+    <button class="btn icon" id="bmBtn" title="Bookmarked messages" aria-label="Bookmarks"><svg class="i"><use href="#ico-bookmark"/></svg><span class="lb">Bookmarks</span></button>
+    <button class="btn icon" id="filesBtn" title="Shared files" aria-label="Shared files"><svg class="i"><use href="#ico-image"/></svg><span class="lb">Shared files</span></button>
+    <button class="btn icon" id="saveBtn" title="Save or load a backup" aria-label="Room backup"><svg class="i"><use href="#ico-save"/></svg><span class="lb">Room backup</span></button>
+  </div>
+  <div class="more-g" aria-label="Sol Light">
+    <button class="btn icon" id="sfilesBtn" title="Server files (rename, move, upload on the server)" aria-label="Server files" hidden><svg class="i"><use href="#ico-folder"/></svg><span class="lb">Server files</span></button>
+    <button class="btn icon" id="adminBtn" title="Admin" aria-label="Admin" hidden><svg class="i"><use href="#ico-shield"/></svg><span class="lb">Admin</span></button>
+    <button class="btn icon" id="settingsBtn" title="Settings" aria-label="Settings"><svg class="i"><use href="#ico-gear"/></svg><span class="lb">Settings</span></button>
+  </div>
+</div>
 <div id="musicBox" class="glass" hidden aria-label="Music"></div>
 <div id="icBox" class="glass" hidden aria-label="Intercom"></div>
 <div id="voiceBox" class="glass" hidden aria-label="Voice channels"></div>
@@ -236,6 +251,7 @@
 <script src="/bugreport.js"></script>
 <script src="/core.js"></script>
 <script src="/app.js"></script>
+<script src="/topbar.js"></script>
 <script src="/board.js"></script>
 <script src="/media.js"></script>
 <script src="/links.js"></script>
@@ -257,7 +273,6 @@
 <script src="/voice.js"></script>
 <script src="/serverfiles.js"></script>
 <script src="/shrink.js"></script>
-<script src="/terminal.js"></script>
 <script src="/browse.js"></script>
 </body>
 </html>

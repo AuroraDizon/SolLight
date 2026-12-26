@@ -2,8 +2,8 @@
 /* Sol Light: your account on the server, the admin panel, friends and profiles,
    feedback, and the update check. */
 
-const APP_VERSION = "1.0.3";
-const APP_BUILD = "2026-12-26 15:18"; // set by tools/stamp.sh at each build, so two builds of 1.0.0 can be told apart
+const APP_VERSION = "1.0.4";
+const APP_BUILD = "2026-12-26 15:40"; // set by tools/stamp.sh at each build, so two builds of 1.0.0 can be told apart
 // the project's community chat, shown in Settings › Help and updates when set (forks: put your own, or "")
 const COMMUNITY_URL = "https://discord.gg/v7X4qz9tAx";
 // append, leaving out anything that's null or false
@@ -52,7 +52,6 @@ const FEATURE_LABELS = {
   voice: "Voice channels", friends: "Friends and friend codes", librarySharing: "Sharing libraries with friends",
   linkPreviews: "Link previews", feedback: "Send feedback",
   serverFiles: "Server files: a file manager for folders on the server, for renaming and tidying media (admins only)",
-  terminal: "Terminal: SSH into the server's machine from the app (admins only)",
 };
 // the app's tab names, and the server switch each one follows
 const SERVER_FEATURE = {forum: "forum", note: "notebook", diary: "journal", board: "board", watch: "watch", read: "read", files: "files"};
@@ -680,7 +679,7 @@ async function roomMembersSection(r){
 function serverButtons(){
   $("#friendsBtn").hidden = !Server.on("friends");
   $("#adminBtn").hidden = !Server.isMod();
-  if (typeof ServerFiles !== "undefined") ServerFiles.check(); // also shows or hides the Terminal button
+  if (typeof ServerFiles !== "undefined") ServerFiles.check();
   $("#voiceBtn").hidden = !Server.on("voice");
   $("#callBtn").hidden = !Server.on("calls");
   $("#bmBtn").hidden = !Server.on("bookmarks");

@@ -262,7 +262,7 @@ func (d *Desk) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		jsonOut(w, 200, out)
 	case strings.HasPrefix(p, "/api/local/files/"):
 		d.pcFiles(w, r, strings.TrimPrefix(p, "/api/local/files/"))
-	case p == "/api/local/clipboard" && r.Method == "GET": // the Terminal's paste, without the browser's permission
+	case p == "/api/local/clipboard" && r.Method == "GET": // the app's own Paste, without the browser's permission
 		t, err := clipRead()
 		if err != nil {
 			fail(w, 500, err.Error())

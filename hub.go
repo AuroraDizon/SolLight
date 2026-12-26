@@ -276,8 +276,6 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.admin(w, r, u, strings.TrimPrefix(p, "/hub/admin/"))
 	case p == "/hub/rooms" || strings.HasPrefix(p, "/hub/rooms/"):
 		h.roomsAPI(w, r, u, strings.TrimPrefix(strings.TrimPrefix(p, "/hub/rooms"), "/"))
-	case strings.HasPrefix(p, "/hub/term/"):
-		h.terminal(w, r, u, strings.TrimPrefix(p, "/hub/term/"))
 	case strings.HasPrefix(p, "/hub/files/"):
 		h.files(w, r, u, strings.TrimPrefix(p, "/hub/files/"))
 	case p == "/hub/history":
@@ -822,7 +820,6 @@ func runHub(addr, dir string, maxMB int64, turnPort int, libs []*mediaLib, domai
 	setupFileRoots(dir, nil)
 	hubTrash.file = filepath.Join(dir, "trash.json")
 	go hubTrash.loop()
-	terms.dir = dir
 	bugs.dir = filepath.Join(dir, "bugs")
 	serverDomain = domain
 	if acct.d.Settings.MaxMB != 0 {

@@ -64,7 +64,6 @@ Journals are end-to-end encrypted in both editions: only your own devices have t
 - Optional **Server files**: a two-pane file manager for tidying media folders, with batch renaming,
   a Trash for putting deleted files back, copies and moves you can stop, and **Make smaller / convert** for videos (H.265, AV1 or H.264,
   using the graphics card when there is one)
-- An optional in-app **Terminal** (SSH)
 - Bug reports from inside the app, with a screenshot you can black out first
 - An update check against this project's releases
 
@@ -163,13 +162,13 @@ android/build.sh                                                 # Android (see 
 Leave Windows builds unstripped (no `-ldflags "-s -w"`): stripped Go programs are flagged by
 antivirus software far more often. The Windows icon and version details come from
 `rsrc_windows_amd64.syso`. After changing `sollight.ico` or the version, remake it with
-`python3 tools/winres.py sollight.ico 1.0.3`.
+`python3 tools/winres.py sollight.ico 1.0.4`.
 
 The Android build makes its own signing key the first time (`android/key.jks`, with its password in
 `android/key.pass`). Keep both safe and private: updates to the app must be signed with the same key.
 
 For one-click updates, each release also carries `SolLight-update.json` and its signature, made with
-`go run ./tools/signrelease -key update.key -version 1.0.3 -out DIR SolLight.exe SolLight.apk sollight sollight-arm64`.
+`go run ./tools/signrelease -key update.key -version 1.0.4 -out DIR SolLight.exe SolLight.apk sollight sollight-arm64`.
 The apps only install what that key signed (its public half is in `update.go`). Keep `update.key`
 private and out of git.
 
