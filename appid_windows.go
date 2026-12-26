@@ -102,6 +102,9 @@ func watchWindowIDs(dir string) {
 		go func() {
 			runtime.LockOSThread()
 			procCoInitializeEx.Call(0, 2) // COINIT_APARTMENTTHREADED
+			if !dataFromFlag {            // not for a copy that's being tried out
+				fixPins(pinPlaces(), exe, strings.TrimSuffix(icon, ",0"))
+			}
 			done := map[uintptr]bool{}
 			for i := 0; ; i++ {
 				eachWindow(func(hwnd uintptr) {

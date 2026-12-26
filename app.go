@@ -155,6 +155,15 @@ func (d *Desk) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		jsonOut(w, 200, map[string]string{"app": "sollight3"})
 		return
 	}
+	if p == "/api/open-window" { // Sol Light was started again
+		if r.Method != "POST" || subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Sol-Light")), []byte(d.token)) != 1 {
+			fail(w, 401, "Open Sol Light from its icon to get in.")
+			return
+		}
+		jsonOut(w, 200, map[string]bool{"ok": true})
+		go d.showAgain()
+		return
+	}
 	if !strings.HasPrefix(p, "/api/") {
 		serveStatic(w, r)
 		return
@@ -248,7 +257,7 @@ func (d *Desk) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			go getFFmpeg(d.dir)
 		}
 		ffGet.Lock()
-		out := map[string]any{"have": ffmpegOK(), "busy": ffGet.busy, "error": ffGet.err, "done": ffGet.done, "total": ffGet.total, "os": runtime.GOOS}
+		out := map[string]any{"have": ffmpegOK() && !ffGet.busy, "busy": ffGet.busy, "error": ffGet.err, "done": ffGet.done, "total": ffGet.total, "os": runtime.GOOS}
 		ffGet.Unlock()
 		jsonOut(w, 200, out)
 	case strings.HasPrefix(p, "/api/local/files/"):
@@ -466,12 +475,29 @@ func (d *Desk) refreshIconsOnce() {
 	os.WriteFile(mark, []byte(iconVersion), 0o600)
 }
 
-func (d *Desk) showWindow() {
+// showAgain gives a window when Sol Light is started while it already runs. With a window open, its
+// browser opens another one.
+func (d *Desk) showAgain() {
+	d.mu.Lock()
+	prof, pref, win := d.windowProfile(), d.cfg.WindowBrowser, d.win
+	d.mu.Unlock()
+	if win.open() {
+		openWindow(d.windowURL(), prof, pref, false)
+		return
+	}
+	d.showWindow()
+}
+
+func (d *Desk) showWindow() { d.showWindowTry(3) }
+
+// showWindowTry opens the window. A copy that was just closed can leave its browser closing down for a
+// moment; that one swallows the new window, so when no page arrives this tries again.
+func (d *Desk) showWindowTry(tries int) {
 	d.mu.Lock()
 	prof, pref := d.windowProfile(), d.cfg.WindowBrowser
 	d.mu.Unlock()
 	allowClipboard(prof, d.cfg.UIPort)
-	cmd, err := openWindow(d.windowURL(), prof, pref)
+	cmd, err := openWindow(d.windowURL(), prof, pref, tries > 1) // the last time without the control pipe: no Browse, but a window
 	watchWindowIDs(d.dir)
 	if err != nil {
 		log.Printf("couldn't open a window: %v", err)
@@ -485,7 +511,15 @@ func (d *Desk) showWindow() {
 	d.mu.Unlock()
 	go func() {
 		cmd.Wait()
-		if time.Since(started) < 5*time.Second {
+		if time.Since(started) < 5*time.Second { // handed over to a browser that was already open
+			time.Sleep(3 * time.Second)
+			d.mu.Lock()
+			again := tries > 1 && d.win == cmd && !d.switching && d.uiLast.Before(started)
+			d.mu.Unlock()
+			if again {
+				log.Printf("the window didn't stay open; trying again")
+				d.showWindowTry(tries - 1)
+			}
 			return
 		}
 		d.mu.Lock()
@@ -654,7 +688,17 @@ func main() {
 	if resp, err := c.Get(fmt.Sprintf("http://127.0.0.1:%d/api/ping", d.cfg.UIPort)); err == nil {
 		resp.Body.Close()
 		if tok, err := os.ReadFile(filepath.Join(d.dir, "session3.token")); err == nil && !*noWindow {
-			openWindow(fmt.Sprintf("http://127.0.0.1:%d/auth?t=%s", d.cfg.UIPort, strings.TrimSpace(string(tok))), d.windowProfile(), d.cfg.WindowBrowser)
+			token := strings.TrimSpace(string(tok))
+			req, _ := http.NewRequest("POST", fmt.Sprintf("http://127.0.0.1:%d/api/open-window", d.cfg.UIPort), nil)
+			req.Header.Set("X-Sol-Light", token)
+			if r, err := c.Do(req); err == nil {
+				r.Body.Close()
+				if r.StatusCode == 200 {
+					return
+				}
+			}
+			// an older copy is running, which can't open one itself
+			openWindow(fmt.Sprintf("http://127.0.0.1:%d/auth?t=%s", d.cfg.UIPort, token), d.windowProfile(), d.cfg.WindowBrowser, false)
 		}
 		return
 	}
@@ -672,7 +716,7 @@ func main() {
 			idle := !d.uiLast.IsZero() && time.Since(d.uiLast) > 10*time.Minute
 			keep := d.cfg.KeepRunning
 			d.mu.Unlock()
-			if idle && !keep {
+			if idle && !keep && !deskShrink.working() { // not in the middle of converting a video
 				d.quit()
 			}
 		}

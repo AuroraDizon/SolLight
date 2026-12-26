@@ -60,6 +60,18 @@ type winProc struct {
 func (w *winProc) Wait() { <-w.done }
 func (w *winProc) Kill() { w.p.Kill() }
 
+func (w *winProc) open() bool {
+	if w == nil {
+		return false
+	}
+	select {
+	case <-w.done:
+		return false
+	default:
+		return true
+	}
+}
+
 // canBrowse: Sol Light's window can show web pages inside it (Browse)
 func (w *winProc) canBrowse() bool { return w != nil && w.cdp != nil && w.cdp.ok.Load() }
 
@@ -70,11 +82,17 @@ func originOf(u string) string {
 	return ""
 }
 
-// startWindow starts the browser with a private control pipe, or plainly if that fails
-func startWindow(path string, args []string, page string) (*winProc, error) {
-	if w, err := startControlled(path, append(args, "--remote-debugging-pipe"), originOf(page)); err == nil {
-		return w, nil
-	} else {
+// startWindow starts the browser with a private control pipe if asked, or plainly if that fails. The
+// browser closes when the pipe does, so only a program that stays may ask for one.
+func startWindow(path string, args []string, page string, control bool) (*winProc, error) {
+	// Windows sets this for programs opened from Explorer. Edge then starts itself over without it, and
+	// the pipe is lost on the way.
+	os.Unsetenv("__COMPAT_LAYER")
+	if control {
+		w, err := startControlled(path, append(args[:len(args):len(args)], "--remote-debugging-pipe"), originOf(page))
+		if err == nil {
+			return w, nil
+		}
 		log.Printf("window without browsing inside: %v", err)
 	}
 	cmd := exec.Command(path, args...)
