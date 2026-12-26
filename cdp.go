@@ -6,6 +6,9 @@ package main
 // "don't show me inside another page" rules (X-Frame-Options, CSP frame-ancestors) lifted, for
 // that frame only: other frames and windows keep them. A small helper is added to those frames
 // so Sol Light's address bar can show where the page is and send back/forward/reload.
+//
+// It also tells when Sol Light's own page has died (the window then stays, all gray): the page is
+// loaded again, and the log says so.
 
 import (
 	"bufio"
@@ -17,6 +20,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 var cdpDebug = os.Getenv("SOLLIGHT_CDP_DEBUG") != ""
@@ -41,6 +45,7 @@ type cdpConn struct {
 	pageURL map[string]string // session → URL of the page's main frame
 	pageID  map[string]string // session → the page's main frame id
 	frames  map[string]bool   // Browse panel frames (see Page.frameNavigated)
+	crashes []time.Time       // when Sol Light's own page died, lately
 }
 
 func newCDP(w io.WriteCloser, r io.Reader, origin string) *cdpConn {
@@ -76,7 +81,12 @@ func (c *cdpConn) ours(sess string) bool {
 }
 
 func (c *cdpConn) read(r io.Reader) {
-	defer c.ok.Store(false)
+	defer func() { // the browser closed
+		c.ok.Store(false)
+		c.mu.Lock()
+		clear(c.pageURL)
+		c.mu.Unlock()
+	}()
 	br := bufio.NewReaderSize(r, 1<<20)
 	for {
 		line, err := br.ReadBytes(0)
@@ -120,6 +130,8 @@ func (c *cdpConn) event(m cdpMsg) {
 			c.pageID[p.SessionID] = p.TargetInfo.TargetID
 			c.mu.Unlock()
 			c.call(p.SessionID, "Page.enable", map[string]any{}, nil)
+			c.call(p.SessionID, "Inspector.enable", map[string]any{}, nil)
+			go c.watch(p.SessionID)
 			c.call(p.SessionID, "Target.setAutoAttach", map[string]any{"autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true}, nil)
 		case "iframe":
 			c.mu.Lock()
@@ -171,8 +183,73 @@ func (c *cdpConn) event(m cdpMsg) {
 		c.mu.Lock()
 		delete(c.frames, p.FrameID)
 		c.mu.Unlock()
+	case "Inspector.targetCrashed":
+		c.crashed(m.SessionID)
 	case "Fetch.requestPaused":
 		c.paused(m)
+	}
+}
+
+// crashed: a page died (out of memory, a fault in the browser or the graphics driver). Sol Light's own
+// is loaded again, but not over and over: after three times in ten minutes it's left alone.
+func (c *cdpConn) crashed(sess string) {
+	c.mu.Lock()
+	if !c.ours(sess) {
+		c.mu.Unlock()
+		return
+	}
+	var lately []time.Time
+	for _, t := range c.crashes {
+		if time.Since(t) < 10*time.Minute {
+			lately = append(lately, t)
+		}
+	}
+	c.crashes = append(lately, time.Now())
+	n := len(c.crashes)
+	c.mu.Unlock()
+	if n > 3 {
+		log.Printf("window: the page crashed again (%d times in 10 minutes); leaving it", n)
+		return
+	}
+	log.Printf("window: the page crashed; loading it again")
+	c.call(sess, "Page.reload", map[string]any{}, func(_ json.RawMessage, ok bool) {
+		if !ok {
+			log.Printf("window: the page couldn't be loaded again")
+		}
+	})
+}
+
+// watch asks a page now and then whether it's still there, and only notes in the log when it stops
+// answering and when it's back: a frozen window looks like a crashed one.
+func (c *cdpConn) watch(sess string) {
+	var last atomic.Int64
+	last.Store(time.Now().Unix())
+	var asked atomic.Bool // no second question before the first is answered
+	stuck := false
+	for {
+		if asked.CompareAndSwap(false, true) {
+			c.call(sess, "Runtime.evaluate", map[string]any{"expression": "1"}, func(json.RawMessage, bool) {
+				last.Store(time.Now().Unix())
+				asked.Store(false)
+			})
+		}
+		time.Sleep(30 * time.Second)
+		c.mu.Lock()
+		_, open := c.pageURL[sess]
+		ours := c.ours(sess)
+		c.mu.Unlock()
+		if !open {
+			return
+		}
+		quiet := time.Now().Unix()-last.Load() > 45
+		if ours && quiet != stuck {
+			stuck = quiet
+			if stuck {
+				log.Printf("window: the page has stopped answering")
+			} else {
+				log.Printf("window: the page answers again")
+			}
+		}
 	}
 }
 
