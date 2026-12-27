@@ -46,11 +46,15 @@ type cdpConn struct {
 	pageID  map[string]string // session → the page's main frame id
 	frames  map[string]bool   // Browse panel frames (see Page.frameNavigated)
 	crashes []time.Time       // when Sol Light's own page died, lately
+	dialog  map[string]bool   // sessions whose page shows a question (prompt and the like)
+
+	stuck   atomic.Bool  // Sol Light's own page doesn't answer, or keeps crashing
+	onStuck atomic.Value // func(bool): told when that changes
 }
 
 func newCDP(w io.WriteCloser, r io.Reader, origin string) *cdpConn {
 	c := &cdpConn{w: w, origin: origin, wait: map[int]func(json.RawMessage, bool){},
-		pageURL: map[string]string{}, pageID: map[string]string{}, frames: map[string]bool{}}
+		pageURL: map[string]string{}, pageID: map[string]string{}, frames: map[string]bool{}, dialog: map[string]bool{}}
 	go c.read(r)
 	c.call("", "Fetch.enable", map[string]any{"patterns": []any{map[string]any{"resourceType": "Document", "requestStage": "Response"}}}, nil)
 	c.call("", "Target.setAutoAttach", map[string]any{"autoAttach": true, "waitForDebuggerOnStart": false, "flatten": true}, func(_ json.RawMessage, ok bool) {
@@ -154,6 +158,7 @@ func (c *cdpConn) event(m cdpMsg) {
 		c.mu.Lock()
 		delete(c.pageURL, p.SessionID)
 		delete(c.pageID, p.SessionID)
+		delete(c.dialog, p.SessionID)
 		c.mu.Unlock()
 	case "Page.frameNavigated":
 		var p struct {
@@ -182,6 +187,10 @@ func (c *cdpConn) event(m cdpMsg) {
 		c.mu.Lock()
 		delete(c.frames, p.FrameID)
 		c.mu.Unlock()
+	case "Page.javascriptDialogOpening", "Page.javascriptDialogClosed":
+		c.mu.Lock()
+		c.dialog[m.SessionID] = m.Method == "Page.javascriptDialogOpening"
+		c.mu.Unlock()
 	case "Inspector.targetCrashed":
 		c.crashed(m.SessionID)
 	case "Fetch.requestPaused":
@@ -208,6 +217,7 @@ func (c *cdpConn) crashed(sess string) {
 	c.mu.Unlock()
 	if n > 3 {
 		log.Printf("window: the page crashed again (%d times in 10 minutes); leaving it", n)
+		c.setStuck(true)
 		return
 	}
 	log.Printf("window: the page crashed; loading it again")
@@ -218,37 +228,54 @@ func (c *cdpConn) crashed(sess string) {
 	})
 }
 
-// watch asks a page now and then whether it's still there, and only notes in the log when it stops
-// answering and when it's back: a frozen window looks like a crashed one.
+// watch asks a page now and then whether it's still there. When Sol Light's own stops answering, and
+// when it's back, the log says so and onStuck is told: a frozen window can't help itself.
 func (c *cdpConn) watch(sess string) {
-	var last atomic.Int64
-	last.Store(time.Now().Unix())
-	var asked atomic.Bool // no second question before the first is answered
-	stuck := false
+	var answered atomic.Bool // asked anew each time: a page that crashed never answers what it was asked before
+	misses, told := 0, false
 	for {
-		if asked.CompareAndSwap(false, true) {
-			c.call(sess, "Runtime.evaluate", map[string]any{"expression": "1"}, func(json.RawMessage, bool) {
-				last.Store(time.Now().Unix())
-				asked.Store(false)
-			})
-		}
-		time.Sleep(30 * time.Second)
+		answered.Store(false)
+		c.call(sess, "Runtime.evaluate", map[string]any{"expression": "1"}, func(json.RawMessage, bool) { answered.Store(true) })
+		before := time.Now().Round(0) // the clock on the wall: it goes on while the PC sleeps
+		time.Sleep(stuckTick)
 		c.mu.Lock()
 		_, open := c.pageURL[sess]
-		ours := c.ours(sess)
+		ours, asks := c.ours(sess), c.dialog[sess]
 		c.mu.Unlock()
 		if !open {
+			if told {
+				c.setStuck(false)
+			}
 			return
 		}
-		quiet := time.Now().Unix()-last.Load() > 45
-		if ours && quiet != stuck {
-			stuck = quiet
+		switch {
+		case answered.Load():
+			misses = 0
+		case asks, time.Now().Round(0).Sub(before) > stuckTick+10*time.Second:
+			misses = 0 // the page waits for an answer to a question of its own, or the PC slept
+		default:
+			misses++
+		}
+		if stuck := misses >= 2; ours && stuck != told {
+			told = stuck
 			if stuck {
 				log.Printf("window: the page has stopped answering")
 			} else {
 				log.Printf("window: the page answers again")
 			}
+			c.setStuck(stuck)
 		}
+	}
+}
+
+var stuckTick = 10 * time.Second
+
+func (c *cdpConn) setStuck(on bool) {
+	if c.stuck.Swap(on) == on {
+		return
+	}
+	if f, _ := c.onStuck.Load().(func(bool)); f != nil {
+		go f(on)
 	}
 }
 

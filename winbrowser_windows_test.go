@@ -155,3 +155,40 @@ func TestCallPopsOut(t *testing.T) {
 		}
 	}
 }
+
+// A frozen page is noticed, and so is it coming back.
+func TestStuckIsNoticed(t *testing.T) {
+	p := windowBrowserPath("edge")
+	if p == "" {
+		t.Skip("no Edge here")
+	}
+	defer func(was time.Duration) { stuckTick = was }(stuckTick)
+	stuckTick = 500 * time.Millisecond
+	dir, err := os.MkdirTemp("", "sollight-window")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.Write([]byte("<title>test</title><script>setTimeout(() => { const t = Date.now(); while (Date.now() - t < 5000); }, 3000)</script>"))
+	}))
+	defer srv.Close()
+	w, err := startWindow(p, []string{"--app=" + srv.URL + "/", "--user-data-dir=" + dir, "--no-first-run", "--window-size=300,200"}, srv.URL, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	told := make(chan bool, 9)
+	w.cdp.onStuck.Store(func(on bool) { told <- on })
+	defer func() { w.Kill(); w.Wait(); time.Sleep(500 * time.Millisecond) }()
+	for _, want := range []bool{true, false} {
+		select {
+		case got := <-told:
+			if got != want {
+				t.Fatalf("told %v, want %v", got, want)
+			}
+		case <-time.After(15 * time.Second):
+			t.Fatalf("not told (%v)", want)
+		}
+	}
+}

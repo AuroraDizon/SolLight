@@ -21,6 +21,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -88,8 +89,12 @@ type Desk struct {
 	uiLast             time.Time
 	updated, updFailed string // one-click updates: just updated to / went back from this version
 	updMarked          bool
-	win                *winProc // the window's browser, while it's open
-	switching          bool     // the window is being reopened in another browser: don't quit
+	win                *winProc  // the window's browser, while it's open
+	winAt              time.Time // when it was opened
+	closing            bool      // quitting: a copy started now waits its turn
+	quitOnce           sync.Once
+	asking             atomic.Bool // the "stopped answering" box is open
+	switching          bool        // the window is being reopened in another browser: don't quit
 	actMu              sync.Mutex
 	actAt              time.Time
 	actVal             Activity
@@ -158,6 +163,13 @@ func (d *Desk) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if p == "/api/open-window" { // Sol Light was started again
 		if r.Method != "POST" || subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Sol-Light")), []byte(d.token)) != 1 {
 			fail(w, 401, "Open Sol Light from its icon to get in.")
+			return
+		}
+		d.mu.Lock()
+		closing := d.closing
+		d.mu.Unlock()
+		if closing {
+			fail(w, 503, "closing")
 			return
 		}
 		jsonOut(w, 200, map[string]bool{"ok": true})
@@ -453,10 +465,52 @@ func (d *Desk) activity() Activity {
 	return d.actVal
 }
 
+// quit closes Sol Light completely, its window's browser too. It doesn't return.
 func (d *Desk) quit() {
-	log.Printf("closed")
-	os.Remove(filepath.Join(d.dir, "session3.token"))
-	os.Exit(0)
+	d.quitOnce.Do(func() {
+		d.mu.Lock()
+		d.closing = true
+		prof := d.windowProfile()
+		d.mu.Unlock()
+		d.endBrowser(prof, 3*time.Second)
+		log.Printf("closed")
+		os.Remove(filepath.Join(d.dir, "session3.token"))
+		os.Exit(0)
+	})
+}
+
+// reopen closes the window, however stuck it is, and opens a new one
+func (d *Desk) reopen() {
+	d.mu.Lock()
+	prof := d.windowProfile()
+	d.switching = true
+	d.mu.Unlock()
+	d.endBrowser(prof, 2*time.Second)
+	time.Sleep(500 * time.Millisecond)
+	d.showWindow()
+	d.mu.Lock()
+	d.switching = false
+	d.mu.Unlock()
+}
+
+// frozen: Sol Light's page stopped answering (or answers again). It can't offer a way out itself.
+func (d *Desk) frozen(stuck bool) {
+	if !stuck {
+		unaskFrozen()
+		return
+	}
+	if !d.asking.CompareAndSwap(false, true) {
+		return
+	}
+	what := askFrozen()
+	d.asking.Store(false)
+	switch what {
+	case "open":
+		log.Printf("window: opening it again, as asked")
+		d.reopen()
+	case "close":
+		d.quit()
+	}
 }
 
 func (d *Desk) windowURL() string {
@@ -481,6 +535,11 @@ func (d *Desk) showAgain() {
 	d.mu.Lock()
 	prof, pref, win := d.windowProfile(), d.cfg.WindowBrowser, d.win
 	d.mu.Unlock()
+	if win.open() && win.cdp != nil && win.cdp.stuck.Load() {
+		unaskFrozen()
+		d.reopen()
+		return
+	}
 	if win.open() {
 		openWindow(d.windowURL(), prof, pref, false)
 		return
@@ -496,7 +555,12 @@ func (d *Desk) showWindowTry(tries int) {
 	d.mu.Lock()
 	prof, pref := d.windowProfile(), d.cfg.WindowBrowser
 	d.mu.Unlock()
+	d.clearLeftover(prof)
 	allowClipboard(prof, d.cfg.UIPort)
+	started := time.Now()
+	d.mu.Lock()
+	d.winAt = started
+	d.mu.Unlock()
 	cmd, err := openWindow(d.windowURL(), prof, pref, tries > 1) // the last time without the control pipe: no Browse, but a window
 	watchWindowIDs(d.dir)
 	if err != nil {
@@ -505,10 +569,12 @@ func (d *Desk) showWindowTry(tries int) {
 	if cmd == nil {
 		return
 	}
-	started := time.Now()
 	d.mu.Lock()
 	d.win = cmd
 	d.mu.Unlock()
+	if cmd.cdp != nil {
+		cmd.cdp.onStuck.Store(d.frozen)
+	}
 	go func() {
 		cmd.Wait()
 		if time.Since(started) < 5*time.Second { // handed over to a browser that was already open
@@ -691,16 +757,29 @@ func main() {
 			token := strings.TrimSpace(string(tok))
 			req, _ := http.NewRequest("POST", fmt.Sprintf("http://127.0.0.1:%d/api/open-window", d.cfg.UIPort), nil)
 			req.Header.Set("X-Sol-Light", token)
+			code := 0
 			if r, err := c.Do(req); err == nil {
 				r.Body.Close()
-				if r.StatusCode == 200 {
-					return
-				}
+				code = r.StatusCode
 			}
-			// an older copy is running, which can't open one itself
-			openWindow(fmt.Sprintf("http://127.0.0.1:%d/auth?t=%s", d.cfg.UIPort, token), d.windowProfile(), d.cfg.WindowBrowser, false)
+			if code == 200 {
+				return
+			}
+			if code != 503 { // an older copy is running, which can't open one itself
+				openWindow(fmt.Sprintf("http://127.0.0.1:%d/auth?t=%s", d.cfg.UIPort, token), d.windowProfile(), d.cfg.WindowBrowser, false)
+				return
+			}
+			for i := 0; i < 40; i++ { // it's just closing: wait for that, then start as usual
+				resp, err := c.Get(fmt.Sprintf("http://127.0.0.1:%d/api/ping", d.cfg.UIPort))
+				if err != nil {
+					break
+				}
+				resp.Body.Close()
+				time.Sleep(250 * time.Millisecond)
+			}
+		} else {
+			return
 		}
-		return
 	}
 	d.token = randHex(24)
 	os.WriteFile(filepath.Join(d.dir, "session3.token"), []byte(d.token), 0600)
@@ -725,6 +804,7 @@ func main() {
 		go func() { time.Sleep(200 * time.Millisecond); d.showWindow() }()
 	}
 	go d.refreshIconsOnce()
+	go d.watchClosed()
 	fmt.Println("Sol Light window:", d.windowURL())
 	(&http.Server{Handler: d, ReadHeaderTimeout: 10 * time.Second}).Serve(ln)
 }

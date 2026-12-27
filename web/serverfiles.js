@@ -17,7 +17,7 @@ const ServerFiles = (() => {
   const rootOf = k => places.find(x => x.key === k);
   function makePlaces(){ places = [...pcRoots.map((r, i) => ({key: "pc" + i, name: "💻 " + r.name, path: r.path, write: true, pc: true})), ...(srvOK ? roots.map((r, i) => ({key: i, name: r.name, path: r.path, write: r.write})) : [])]; }
   let view = null, active = 0, undo = null, editing = false, opened = false;
-  const panes = [0, 1].map(i => ({i, root: 0, path: "", entries: [], sel: new Set(), cur: 0, filter: "", sort: "name", desc: false, err: "", free: 0, loading: false}));
+  const panes = [0, 1].map(i => ({i, root: 0, path: "", entries: [], sel: new Set(), cur: 0, filter: "", sort: "name", desc: false, err: "", free: 0, loading: false, seq: 0, nav: 0}));
 
   const url = (what, q = {}) => {
     if (isPC(q.root)) return "/api/local/files/" + what + "?" + new URLSearchParams({...q, root: pcIdx(q.root)});
@@ -114,11 +114,18 @@ const ServerFiles = (() => {
 
   async function load(p, keepCur){
     const curName = keepCur ? shown(p)[p.cur]?.name : null;
+    const seq = ++p.seq; // only the newest answer counts, whatever order they come in
     p.loading = true; p.err = "";
+    if (!keepCur){
+      // going somewhere else: the old folder's list is no longer what's here, so nothing may act on it
+      p.nav++; p.entries = []; p.sel.clear(); p.cur = 0;
+      setTimeout(() => { if (p.seq === seq && p.loading) draw(); }, 150); // "Loading…", unless it's there right away
+    }
     if (!places.length){ p.entries = []; p.loading = false; return draw(); }
     if (!rootOf(p.root)) p.root = places[0].key;
-    try { const j = await api("list", {root: p.root, path: p.path}); p.entries = j.entries || []; p.free = j.free || 0; p.ro = j.write === false; p.os = j.os || ""; p.pcro = !!j.pc; }
+    try { const j = await api("list", {root: p.root, path: p.path}); if (p.seq !== seq) return; p.entries = j.entries || []; p.free = j.free || 0; p.ro = j.write === false; p.os = j.os || ""; p.pcro = !!j.pc; }
     catch (e){
+      if (p.seq !== seq) return;
       // landed on a file (a double tap on a folder that holds a file of the same name): step back
       if (e.message === "notdir" && p.path){ p.path = p.path.includes("/") ? p.path.slice(0, p.path.lastIndexOf("/")) : ""; p.loading = false; return load(p, keepCur); }
       p.entries = []; p.err = e.message;
@@ -197,6 +204,10 @@ const ServerFiles = (() => {
     for (const part of p.path ? p.path.split("/") : []){ acc = join(acc, part); const to = acc; crumbs.push(el("span", {}, "/"), el("button", {class: "fm-crumb", onclick: () => go(p, to)}, part)); }
     const sortBtn = (k, label) => el("button", {class: "fm-sort" + (p.sort === k ? " on" : ""), onclick: () => { if (p.sort === k) p.desc = !p.desc; else { p.sort = k; p.desc = k !== "name"; } draw(); }}, label + (p.sort === k ? (p.desc ? " ↓" : " ↑") : ""));
     const rows = el("div", {class: "fm-list", tabindex: "-1", "data-at": `${p.i}|${p.root}|${p.path}`});
+    // Clicks on a list whose folder is already being left do nothing. (They used to open "Season 4/Season 4/…".)
+    // They also hold off the next one, so that quick clicking doesn't go on into the new folder.
+    const nav = p.nav, stale = ev => { if (p.nav === nav) return; ev.stopPropagation(); ev.preventDefault(); if (ev.type === "click") p.wentAt = Date.now(); };
+    rows.addEventListener("click", stale, true); rows.addEventListener("contextmenu", stale, true);
     if (p.path) rows.append(el("div", {class: "fm-row up", onclick: () => up(p)}, el("span", {class: "fm-ic"}, "↰"), el("span", {class: "fm-name"}, ".. (up)")));
     if (p.loading && !p.entries.length) rows.append(el("p", {class: "note fm-msg"}, "Loading…"));
     if (p.err) rows.append(el("p", {class: "err fm-msg"}, p.err));
