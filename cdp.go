@@ -118,9 +118,8 @@ func (c *cdpConn) event(m cdpMsg) {
 	switch m.Method {
 	case "Target.attachedToTarget":
 		var p struct {
-			SessionID          string
-			TargetInfo         struct{ TargetID, Type, URL string }
-			WaitingForDebugger bool
+			SessionID  string
+			TargetInfo struct{ TargetID, Type, URL string }
 		}
 		json.Unmarshal(m.Params, &p)
 		switch p.TargetInfo.Type {
@@ -146,9 +145,9 @@ func (c *cdpConn) event(m cdpMsg) {
 				})
 			}
 		}
-		if p.WaitingForDebugger {
-			c.call(p.SessionID, "Runtime.runIfWaitingForDebugger", map[string]any{}, nil)
-		}
+		// Always, whatever waitingForDebugger says: the browser reports a popped-out call as not waiting
+		// while it is held, and that froze both windows. It does nothing to a page that isn't held.
+		c.call(p.SessionID, "Runtime.runIfWaitingForDebugger", map[string]any{}, nil)
 	case "Target.detachedFromTarget":
 		var p struct{ SessionID string }
 		json.Unmarshal(m.Params, &p)

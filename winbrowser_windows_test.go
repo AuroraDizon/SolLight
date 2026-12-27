@@ -1,9 +1,11 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -88,5 +90,68 @@ func TestWindowComesBack(t *testing.T) {
 	time.Sleep(1500 * time.Millisecond)
 	if loads.Load() != 4 || !w.open() {
 		t.Fatalf("after the fourth crash: loaded %d times, open %v", loads.Load(), w.open())
+	}
+}
+
+// A call popped out into its own window (document picture-in-picture) opens under the control pipe
+// too. It once stayed held at the start: an empty white window, and Sol Light itself frozen.
+func TestCallPopsOut(t *testing.T) {
+	p := windowBrowserPath("edge")
+	if p == "" {
+		t.Skip("no Edge here")
+	}
+	dir, err := os.MkdirTemp("", "sollight-window")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.Write([]byte("<title>test</title><p id=box>the call</p>"))
+	}))
+	defer srv.Close()
+	w, err := startWindow(p, []string{"--app=" + srv.URL + "/", "--user-data-dir=" + dir, "--no-first-run", "--window-size=500,400"}, srv.URL, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { w.Kill(); w.Wait(); time.Sleep(500 * time.Millisecond) }()
+	sess := ""
+	for i := 0; i < 80 && sess == ""; i++ {
+		time.Sleep(100 * time.Millisecond)
+		w.cdp.mu.Lock()
+		for k := range w.cdp.pageURL {
+			if w.cdp.ours(k) {
+				sess = k
+			}
+		}
+		w.cdp.mu.Unlock()
+	}
+	time.Sleep(time.Second)
+	run := func(js string) string {
+		got := make(chan string, 1)
+		w.cdp.call(sess, "Runtime.evaluate", map[string]any{"expression": js, "userGesture": true, "awaitPromise": true, "returnByValue": true}, func(r json.RawMessage, _ bool) { got <- string(r) })
+		select {
+		case s := <-got:
+			return s
+		case <-time.After(8 * time.Second):
+			return "no answer: the page is frozen"
+		}
+	}
+	// the timer and the frame only run when neither window is held
+	for i := 0; i < 2; i++ {
+		got := run(`(async () => {
+			const w = await documentPictureInPicture.requestWindow({width: 300, height: 200});
+			w.document.body.append(document.getElementById("box"));
+			await new Promise(r => setTimeout(r, 300));
+			await new Promise(r => w.requestAnimationFrame(r));
+			const s = w.document.body.textContent;
+			document.body.append(w.document.getElementById("box"));
+			w.close();
+			await new Promise(r => setTimeout(r, 300));
+			return "popped: " + s;
+		})()`)
+		if !strings.Contains(got, "popped: the call") {
+			t.Fatalf("time %d: %s", i+1, got)
+		}
 	}
 }
