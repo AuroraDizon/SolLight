@@ -146,6 +146,7 @@ const ServerFiles = (() => {
     document.addEventListener("keydown", keys, true);
     addEventListener("resize", draw);
     Shrink.changed = () => view && reloadBoth();
+    Shrink.closed = () => view && shrinkCheck();
     check().then(() => {
       shrinkCheck();
       for (const p of panes) if (!rootOf(p.root)) p.root = places[0]?.key ?? 0;

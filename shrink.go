@@ -411,13 +411,13 @@ func anyWorking(l []*shrinkItem) bool {
 	return false
 }
 
-// input: what ffmpeg reads (a file here, or the server's copy over the network)
-func (it *shrinkItem) input() []string {
+// input: what ffmpeg reads (a file here, or the server's through Sol Light, see srcfeed.go), until done is called
+func (it *shrinkItem) input(ctx context.Context) (in []string, done func(), err error) {
 	if it.srv == nil {
-		return []string{"-i", filepath.Join(it.dir, it.Name)}
+		return []string{"-i", filepath.Join(it.dir, it.Name)}, func() {}, nil
 	}
-	q := url.Values{"root": {strconv.Itoa(it.srv.root)}, "path": {joinRel(it.srvP, it.Name)}}
-	return []string{"-headers", "X-SL-Session: " + it.srv.session + "\r\n", "-i", it.srv.hub + "/hub/files/get?" + q.Encode()}
+	addr, done, err := feed(ctx, it.srv, joinRel(it.srvP, it.Name))
+	return []string{"-i", addr}, done, err
 }
 
 func (e *shrinkEngine) set(it *shrinkItem, f func()) {
@@ -492,7 +492,13 @@ func (e *shrinkEngine) estimate(ctx context.Context, it *shrinkItem) {
 		fail("failed", "ffmpeg isn't installed here")
 		return
 	}
-	p, err := probeAny(ctx, it.input())
+	in, done, err := it.input(ctx)
+	if err != nil {
+		fail("failed", err.Error())
+		return
+	}
+	defer done()
+	p, err := probeAny(ctx, in)
 	if err != nil {
 		fail("failed", err.Error())
 		return
@@ -535,7 +541,7 @@ func (e *shrinkEngine) estimate(ctx context.Context, it *shrinkItem) {
 			return
 		}
 		f.Close()
-		args := append([]string{"-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-ss", fmt.Sprintf("%.1f", p.Duration*at)}, it.input()...)
+		args := append([]string{"-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-ss", fmt.Sprintf("%.1f", p.Duration*at)}, in...)
 		args = append(args, "-t", fmt.Sprintf("%.1f", n), "-map", "0:V:0", "-an", "-sn")
 		args = append(args, encArgs(enc, it.Quality, p.tenBit())...)
 		args = append(args, f.Name())
@@ -619,10 +625,15 @@ func (e *shrinkEngine) convert(ctx context.Context, it *shrinkItem) {
 			}
 		})
 	}
+	in, done, err := it.input(ctx)
+	if err != nil {
+		fail(err.Error())
+		return
+	}
+	defer done()
 	p := it.pr
 	if p == nil {
-		var err error
-		if p, err = probeAny(ctx, it.input()); err != nil {
+		if p, err = probeAny(ctx, in); err != nil {
 			fail(err.Error())
 			return
 		}
@@ -655,7 +666,7 @@ func (e *shrinkEngine) convert(ctx context.Context, it *shrinkItem) {
 	if strings.HasSuffix(enc, "_nvenc") || strings.HasSuffix(enc, "_qsv") {
 		args = append(args, "-hwaccel", "auto")
 	}
-	args = append(args, it.input()...)
+	args = append(args, in...)
 	args = append(args, "-map", "0:V:0", "-map", "0:a?", "-map", "0:s?", "-map_metadata", "0", "-map_chapters", "0", "-c", "copy")
 	if ext == ".mkv" {
 		args = append(args, "-map", "0:t?")

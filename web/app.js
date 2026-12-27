@@ -210,7 +210,7 @@ function modal(title, fill, {wide = false} = {}){
   const body = el("div", {class:"body"});
   const box = el("div", {class:"modal glass", role:"dialog", "aria-modal":"true", "aria-label": title, style: wide ? "width:min(760px,100%)" : null},
     el("header", {}, el("h2", {}, title), el("button", {class:"btn icon", "aria-label":"Close", onclick: closeModal}, icon("x"))), body);
-  const scrim = el("div", {class:"scrim", onclick: e => { if (e.target === scrim) closeModal(); }}, box);
+  const scrim = el("div", {class:"scrim", onclick: e => { if (e.target === scrim && scrim.dataset.stay == null) closeModal(); }}, box);
   $("#overlay").replaceChildren(scrim); fill(body, box);
   return body;
 }
@@ -591,8 +591,8 @@ function popTab(side){
   const other = [...$("#sideTabs").children].find(b => !b.hidden && b.dataset.side !== side);
   if (other) setSide(other.dataset.side); else setView("chat");
 }
-function popOut(what){
-  const w = window.open(location.origin + location.pathname + "?pop=" + encodeURIComponent(what), "sl-pop-" + what, "popup,width=1200,height=800");
+function popOut(what, size = "width=1200,height=800"){
+  const w = window.open(location.origin + location.pathname + "?pop=" + encodeURIComponent(what), "sl-pop-" + what, "popup," + size);
   if (!w) return toast("The window couldn't open (a pop-up blocker?).");
   return true;
 }
@@ -600,10 +600,10 @@ const popBtn = (what, before) => Device.app || POP ? null : el("button", {class:
 function popClosed(){ if (POP) window.close(); }
 async function startPop(){
   document.body.classList.add("popwin"); applyLook();
-  document.title = {files: "Server files", menus: "Organize menus", rmenus: "Organize Read menus", mmenus: "Organize Music menus", link: "Video"}[POP] + " · Sol Light";
+  document.title = {files: "Server files", menus: "Organize menus", rmenus: "Organize Read menus", mmenus: "Organize Music menus", link: "Video", "conv-pc": "Conversions", "conv-server": "Conversions"}[POP] + " · Sol Light";
   try { await Server.loadConfig(); } catch {}
   await MediaHub.load();
-  if (POP === "files") ServerFiles.open(); else if (POP === "menus") Watch.organize(); else if (POP === "rmenus") Watch.readOrganize(""); else if (POP === "mmenus") Watch.musicOrganize(""); else if (POP === "link"){ const q = new URLSearchParams(location.search); LinkPlay.open(q.get("u") || "", {at: +q.get("t") || 0}); } else window.close();
+  if (POP === "conv-pc" || POP === "conv-server") Shrink.panel(POP.slice(5)); else if (POP === "files") ServerFiles.open(); else if (POP === "menus") Watch.organize(); else if (POP === "rmenus") Watch.readOrganize(""); else if (POP === "mmenus") Watch.musicOrganize(""); else if (POP === "link"){ const q = new URLSearchParams(location.search); LinkPlay.open(q.get("u") || "", {at: +q.get("t") || 0}); } else window.close();
 }
 async function startPopTab(){
   const want = new URLSearchParams(location.search).get("room");

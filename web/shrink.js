@@ -21,6 +21,9 @@ const Shrink = (() => {
   };
   // 🐞 beside a window's ✕: the report shows that window, and it comes back afterwards
   const bugBtn = (box, name, back) => { if (typeof BugReport !== "undefined") box.querySelector("header .btn.icon")?.before(el("button", {class: "btn small shr-bug", title: "Report a bug (Ctrl+Shift+B)", onclick: () => BugReport.open({name, back})}, "🐞 Report a bug")); };
+  // the list may be open in its own window: Server files, in another one, hears about what's done there
+  const chan = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("sl-shrink") : null;
+  if (chan) chan.onmessage = e => e.data === "changed" ? Shrink.changed?.() : Shrink.closed?.();
   const isVideo = e => !e.dir && VIDEO.test(e.name);
 
   function ffmpegBox(info, redraw){ // not async: it goes straight into the window, and a promise would show as "[object Promise]"
@@ -92,9 +95,12 @@ const Shrink = (() => {
     skipped: "Skipped", notworth: "Not worth it", failed: "Didn't work", stopped: "Stopped"};
   const DECIDED = ["done", "kept", "discarded"]; // off the list (older servers still send them)
   function panel(where){
+    const own = POP.startsWith("conv-");
     let timer = 0, picked = null, seq = 0, moved = 0, others = []; // others: the other place has a list too
     modal("Make smaller · " + eng[where].label, (body, box) => {
       box.classList.add("shr-modal");
+      if (own) box.parentElement.dataset.stay = ""; // in its own window, a click beside the list isn't "close"
+      else if (!Device.app) box.querySelector("header .btn.icon")?.before(el("button", {class: "btn small", title: "Keep this list open in its own window, beside Server files", onclick: () => { if (popOut("conv-" + where, "width=820,height=700")){ S.onModalClose = () => Shrink.closed?.(); closeModal(); } }}, "⧉ Pop out"));
       bugBtn(box, "Make smaller · " + eng[where].label, () => panel(where));
       const draw = async () => {
         clearTimeout(timer);
@@ -106,7 +112,7 @@ const Shrink = (() => {
         if (!picked) picked = new Set(items.filter(i => i.state === "estimated").map(i => i.id));
         for (const i of items) if (i.state === "estimated" && !picked.has(i.id) && !picked.has("-" + i.id)) picked.add(i.id);
         const est = items.filter(i => i.state === "estimated"), ready = items.filter(i => i.state === "ready" && !i.gone);
-        const act = async (b, btn) => { const d = btn ? busy(btn, "…") : () => {}; try { const r = await eng[where].post(b); if (r?.gone) toast((r.gone === 1 ? "That new copy had" : r.gone + " of the new copies had") + " been renamed, moved or deleted already, so no file was touched. It's off the list now.", 7000); } catch (x){ toast(x.message, 7000); } d(); await draw(); if (b.action === "decide" || b.action === "remove"){ moved = Date.now(); Shrink.changed?.(); } };
+        const act = async (b, btn) => { const d = btn ? busy(btn, "…") : () => {}; try { const r = await eng[where].post(b); if (r?.gone) toast((r.gone === 1 ? "That new copy had" : r.gone + " of the new copies had") + " been renamed, moved or deleted already, so no file was touched. It's off the list now.", 7000); } catch (x){ toast(x.message, 7000); } d(); await draw(); if (b.action === "decide" || b.action === "remove"){ moved = Date.now(); Shrink.changed?.(); chan?.postMessage("changed"); } else chan?.postMessage("list"); };
         // the next video moves up under the pointer: the second half of a double click isn't meant for it
         const choose = (i, choice, btn) => { if (Date.now() - moved > 400) act({action: "decide", ids: [i.id], choice}, btn); };
         const off = (i, btn) => { if (Date.now() - moved > 400) act({action: "remove", ids: [i.id]}, btn); };
@@ -150,6 +156,8 @@ const Shrink = (() => {
       draw();
       any().then(l => { others = l.filter(k => k !== where); if (others.length) draw(); });
     }, {wide: true});
+    // closing this only hides it: the way back is the 🗜 Conversions button, so make sure that's there
+    S.onModalClose = own ? popClosed : () => { Shrink.closed?.(); eng[where].get().then(s => { if (s.busy) toast("Still converting. 🗜 Conversions at the top of Server files opens the list again.", 6000); }).catch(() => {}); };
   }
 
   // is anything going on or waiting for a choice? (for the button in Server files' header)
@@ -162,5 +170,5 @@ const Shrink = (() => {
     }
     return out;
   }
-  return {open, panel, any, isVideo, changed: null};
+  return {open, panel, any, isVideo, changed: null, closed: null};
 })();
