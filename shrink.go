@@ -18,6 +18,7 @@ package main
 import (
 	"archive/zip"
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -31,6 +32,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -53,8 +55,9 @@ type shrinkItem struct {
 	Duration float64 `json:"duration,omitempty"`
 	Progress float64 `json:"progress,omitempty"` // 0..1
 	Speed    string  `json:"speed,omitempty"`
-	Format   string  `json:"format"`  // hevc | av1
-	Quality  string  `json:"quality"` // smaller | balanced | best
+	By       string  `json:"by,omitempty"` // what does the work: the graphics card, or the (slow) processor
+	Format   string  `json:"format"`       // hevc | av1
+	Quality  string  `json:"quality"`      // smaller | balanced | best
 	Remote   bool    `json:"remote,omitempty"`
 	Started  int64   `json:"started,omitempty"`
 	Left     int64   `json:"left,omitempty"` // seconds still to go on this one (only once the speed has settled)
@@ -77,11 +80,12 @@ type shrinkEngine struct {
 	cur     string
 	encs    map[string]string // format → the encoder found
 	encsAt  time.Time
-	encWhat string  // "NVIDIA graphics card" …
-	encWhy  string  // there's an NVIDIA card, but it can't be used: what ffmpeg said
-	tmp     string  // where remote work is kept while it's made (the desktop app)
-	rate    float64 // seconds of video done per second, from the last one that ran long enough
-	saved   int64   // bytes saved by "Use the new one" (those videos leave the list, so it's kept here)
+	encTest sync.Mutex // one round of tests at a time
+	encWhat string     // "NVIDIA graphics card" …
+	encWhy  string     // there's an NVIDIA card, but it can't be used: what ffmpeg said
+	tmp     string     // where remote work is kept while it's made (the desktop app)
+	rate    float64    // seconds of video done per second, from the last one that ran long enough
+	saved   int64      // bytes saved by "Use the new one" (those videos leave the list, so it's kept here)
 }
 
 var hubShrink = &shrinkEngine{}
@@ -113,8 +117,17 @@ func encLabel(e string) string {
 
 // the encoders that really work here: a tiny test picture through each (a card that's too old says no)
 func (e *shrinkEngine) encoders() map[string]string {
+	e.encTest.Lock()
+	defer e.encTest.Unlock()
 	e.mu.Lock()
-	if e.encs != nil && time.Since(e.encsAt) < 10*time.Minute {
+	onCard := e.encs["hevc"] != "" && e.encs["hevc"] != "libx265"
+	keep := 10 * time.Minute
+	if e.encWhy != "" && !onCard {
+		keep = 2 * time.Minute // an NVIDIA card may only have been busy, or just coming back
+	}
+	// A card that worked isn't tested again in the middle of a list: it's busy then, a failed test would
+	// give the rest of the list to the processor.
+	if e.encs != nil && (e.busy && onCard || time.Since(e.encsAt) < keep) {
 		m := e.encs
 		e.mu.Unlock()
 		return m
@@ -124,19 +137,28 @@ func (e *shrinkEngine) encoders() map[string]string {
 	if !ffmpegOK() {
 		return m // not remembered: it may be on its way
 	}
-	for f, list := range encOrder {
-		for _, enc := range list {
-			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-			c := quiet(exec.CommandContext(ctx, toolPath("ffmpeg"), "-hide_banner", "-loglevel", "error", "-nostdin",
-				"-f", "lavfi", "-i", "testsrc2=size=640x360:rate=25", "-frames:v", "10", "-c:v", enc, "-f", "null", "-"))
-			said, err := c.CombinedOutput()
-			cancel()
+	try := func(enc string) (string, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		said, err := tiedOutput(quiet(exec.CommandContext(ctx, toolPath("ffmpeg"), "-hide_banner", "-loglevel", "error", "-nostdin",
+			"-f", "lavfi", "-i", "testsrc2=size=640x360:rate=25", "-frames:v", "10", "-c:v", enc, "-f", "null", "-")))
+		return string(said), err
+	}
+	for _, f := range []string{"hevc", "h264", "av1"} {
+		for _, enc := range encOrder[f] {
+			said, err := try(enc)
+			if err != nil && enc == "hevc_nvenc" && !strings.Contains(strings.ToLower(said), "driver") && gpuName() != "" {
+				time.Sleep(2 * time.Second) // there is a card: a second chance before the slow way
+				said, err = try(enc)
+			}
 			if err == nil {
 				m[f] = enc
 				break
 			}
 			if enc == "hevc_nvenc" {
-				why = string(said)
+				if why = strings.TrimSpace(said); why == "" {
+					why = err.Error()
+				}
 			}
 		}
 	}
@@ -145,6 +167,18 @@ func (e *shrinkEngine) encoders() map[string]string {
 	e.encWhat, e.encWhy = encLabel(m["hevc"]), why
 	e.mu.Unlock()
 	return m
+}
+
+// tiedOutput runs a helper that ends with Sol Light, and gives what it said
+func tiedOutput(c *exec.Cmd) ([]byte, error) {
+	var b bytes.Buffer
+	c.Stdout, c.Stderr = &b, &b
+	if err := c.Start(); err != nil {
+		return nil, err
+	}
+	tie(c.Process)
+	err := c.Wait()
+	return b.Bytes(), err
 }
 
 func gpuName() string {
@@ -505,7 +539,7 @@ func (e *shrinkEngine) estimate(ctx context.Context, it *shrinkItem) {
 		args = append(args, "-t", fmt.Sprintf("%.1f", n), "-map", "0:V:0", "-an", "-sn")
 		args = append(args, encArgs(enc, it.Quality, p.tenBit())...)
 		args = append(args, f.Name())
-		eo, err := quiet(exec.CommandContext(ctx, toolPath("ffmpeg"), args...)).CombinedOutput()
+		eo, err := tiedOutput(quiet(exec.CommandContext(ctx, toolPath("ffmpeg"), args...)))
 		if err != nil {
 			log.Printf("make smaller: test piece of %s: %v %s", it.Name, err, trunc(string(eo), 300))
 		}
@@ -559,6 +593,22 @@ func codecName(c string) string {
 	return strings.ToUpper(c)
 }
 
+var unfinishedName = regexp.MustCompile(`^\.sl-smaller-[0-9a-f]{8}\.(mkv|mp4)$`)
+
+// clearUnfinished removes the hidden half-made copies a crash left in this folder. Only Sol Light's own
+// names, and only when nothing has been written to them for a day.
+func clearUnfinished(dir string) {
+	es, _ := os.ReadDir(dir)
+	for _, x := range es {
+		if !x.Type().IsRegular() || !unfinishedName.MatchString(x.Name()) {
+			continue
+		}
+		if st, err := x.Info(); err == nil && time.Since(st.ModTime()) > 24*time.Hour {
+			os.Remove(filepath.Join(dir, x.Name()))
+		}
+	}
+}
+
 func (e *shrinkEngine) convert(ctx context.Context, it *shrinkItem) {
 	fail := func(why string) {
 		e.set(it, func() {
@@ -594,9 +644,13 @@ func (e *shrinkEngine) convert(ctx context.Context, it *shrinkItem) {
 		fail("there isn't enough free space for the new copy")
 		return
 	}
+	clearUnfinished(outDir)
 	out := filepath.Join(outDir, ".sl-smaller-"+randHex(4)+ext)
 	defer os.Remove(out)
-	e.set(it, func() { it.State, it.Progress, it.Speed, it.Why, it.Started = "working", 0, "", "", time.Now().Unix() })
+	e.set(it, func() {
+		it.State, it.Progress, it.Speed, it.Why, it.Started, it.By = "working", 0, "", "", time.Now().Unix(), encLabel(enc)
+	})
+	log.Printf("make smaller: a video on the %s (%s)", encLabel(enc), enc)
 	args := []string{"-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-progress", "pipe:1", "-nostats"}
 	if strings.HasSuffix(enc, "_nvenc") || strings.HasSuffix(enc, "_qsv") {
 		args = append(args, "-hwaccel", "auto")
@@ -627,6 +681,7 @@ func (e *shrinkEngine) convert(ctx context.Context, it *shrinkItem) {
 		fail("ffmpeg didn't start")
 		return
 	}
+	tie(cmd.Process)
 	sc := bufio.NewScanner(stdout)
 	for sc.Scan() {
 		k, v, _ := strings.Cut(sc.Text(), "=")
@@ -667,7 +722,7 @@ func (e *shrinkEngine) convert(ctx context.Context, it *shrinkItem) {
 	if strings.HasSuffix(enc, "_nvenc") || strings.HasSuffix(enc, "_qsv") {
 		chk = append(chk, "-hwaccel", "auto")
 	}
-	if err := quiet(exec.CommandContext(ctx, toolPath("ffmpeg"), append(chk, "-i", out, "-map", "0:V:0", "-f", "null", "-")...)).Run(); err != nil {
+	if _, err := tiedOutput(quiet(exec.CommandContext(ctx, toolPath("ffmpeg"), append(chk, "-i", out, "-map", "0:V:0", "-f", "null", "-")...))); err != nil {
 		fail("the new copy didn't play all the way through")
 		return
 	}
