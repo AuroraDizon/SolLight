@@ -411,13 +411,14 @@ func anyWorking(l []*shrinkItem) bool {
 	return false
 }
 
-// input: what ffmpeg reads (a file here, or the server's through Sol Light, see srcfeed.go), until done is called
-func (it *shrinkItem) input(ctx context.Context) (in []string, done func(), err error) {
+// input: what ffmpeg reads (a file here, or the server's through Sol Light, see srcfeed.go), until done is
+// called. src (nil for a file here) knows why the server's video couldn't be read to its end: ffmpeg doesn't notice.
+func (it *shrinkItem) input(ctx context.Context) (in []string, src *feedSource, done func(), err error) {
 	if it.srv == nil {
-		return []string{"-i", filepath.Join(it.dir, it.Name)}, func() {}, nil
+		return []string{"-i", filepath.Join(it.dir, it.Name)}, nil, func() {}, nil
 	}
-	addr, done, err := feed(ctx, it.srv, joinRel(it.srvP, it.Name))
-	return []string{"-i", addr}, done, err
+	addr, src, done, err := feed(ctx, it.srv, joinRel(it.srvP, it.Name))
+	return []string{"-i", addr}, src, done, err
 }
 
 func (e *shrinkEngine) set(it *shrinkItem, f func()) {
@@ -492,7 +493,7 @@ func (e *shrinkEngine) estimate(ctx context.Context, it *shrinkItem) {
 		fail("failed", "ffmpeg isn't installed here")
 		return
 	}
-	in, done, err := it.input(ctx)
+	in, src, done, err := it.input(ctx)
 	if err != nil {
 		fail("failed", err.Error())
 		return
@@ -554,6 +555,8 @@ func (e *shrinkEngine) estimate(ctx context.Context, it *shrinkItem) {
 		if err != nil || st == nil {
 			if ctx.Err() != nil {
 				fail("stopped", "")
+			} else if why := src.broke(); why != nil {
+				fail("failed", why.Error())
 			} else {
 				fail("failed", "the test piece didn't work")
 			}
@@ -625,7 +628,7 @@ func (e *shrinkEngine) convert(ctx context.Context, it *shrinkItem) {
 			}
 		})
 	}
-	in, done, err := it.input(ctx)
+	in, src, done, err := it.input(ctx)
 	if err != nil {
 		fail(err.Error())
 		return
@@ -693,6 +696,11 @@ func (e *shrinkEngine) convert(ctx context.Context, it *shrinkItem) {
 		return
 	}
 	tie(cmd.Process)
+	if src != nil {
+		end := make(chan struct{})
+		defer close(end)
+		go src.report(func() string { e.mu.Lock(); defer e.mu.Unlock(); return it.Speed }, end)
+	}
 	sc := bufio.NewScanner(stdout)
 	for sc.Scan() {
 		k, v, _ := strings.Cut(sc.Text(), "=")
@@ -706,7 +714,12 @@ func (e *shrinkEngine) convert(ctx context.Context, it *shrinkItem) {
 			e.set(it, func() { it.Speed = strings.TrimSpace(v) })
 		}
 	}
-	if err := cmd.Wait(); err != nil {
+	err = cmd.Wait()
+	if why := src.broke(); why != nil {
+		fail(why.Error())
+		return
+	}
+	if err != nil {
 		msg := strings.TrimSpace(errBuf.String())
 		if i := strings.LastIndex(msg, "\n"); i > 0 {
 			msg = msg[i+1:]

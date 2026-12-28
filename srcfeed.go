@@ -11,12 +11,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -24,6 +26,8 @@ const (
 	feedBlock = 1 << 20
 	feedKeep  = 128 // blocks remembered
 	feedAhead = 4   // blocks fetched before they're asked for
+
+	feedPatience = 5 * time.Minute // how long a server may be away
 )
 
 var feedHTTP = &http.Client{Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, MaxIdleConnsPerHost: 16,
@@ -43,27 +47,78 @@ type feedSource struct {
 	size int64
 	mod  string // the file's date: if that changes on the way, it's another file
 
-	mu    sync.Mutex
-	parts map[int64]*feedPart
-	tick  int64
+	mu     sync.Mutex
+	parts  map[int64]*feedPart
+	tick   int64
+	failed error // the first thing that couldn't be read after all
+
+	got, jumps     atomic.Int64 // for the log: bytes from the server, and how often ffmpeg went elsewhere in the file
+	waited, asking atomic.Int64 // nanoseconds ffmpeg waited for a block, and the server took for all of them
 }
 
-// fetch gets a stretch of the file, and tries again when the connection stumbles
+// fetch gets a stretch of the file. While the server doesn't answer (it restarts, the network is away) it
+// keeps trying: to ffmpeg a break would look like the end of the video.
 func (s *feedSource) fetch(from, to int64) (data []byte, err error) {
-	for try := 0; try < 4; try++ {
-		if try > 0 {
-			select {
-			case <-s.ctx.Done():
-				return nil, s.ctx.Err()
-			case <-time.After(time.Duration(try) * time.Second):
-			}
-		}
+	start := time.Now()
+	for try := 1; ; try++ {
 		var again bool
-		if data, again, err = s.fetchOnce(from, to); err == nil || !again {
-			return data, err
+		t := time.Now()
+		if data, again, err = s.fetchOnce(from, to); err == nil {
+			s.got.Add(int64(len(data)))
+			s.asking.Add(int64(time.Since(t)))
+			return data, nil
+		}
+		if s.ctx.Err() != nil {
+			return nil, s.ctx.Err()
+		}
+		if !again || time.Since(start) > feedPatience {
+			s.mu.Lock()
+			if s.failed == nil {
+				s.failed = err
+			}
+			s.mu.Unlock()
+			return nil, err
+		}
+		select {
+		case <-s.ctx.Done():
+			return nil, s.ctx.Err()
+		case <-time.After(time.Duration(min(try, 5)) * time.Second):
 		}
 	}
-	return nil, err
+}
+
+// report writes to the log, once a minute and at the end, what a slow conversion is waiting for
+func (s *feedSource) report(speed func() string, end <-chan struct{}) {
+	last, got, jumps, waited, asking := time.Now(), s.got.Load(), s.jumps.Load(), s.waited.Load(), s.asking.Load()
+	say := func() {
+		took := time.Since(last)
+		g, j, w, a := s.got.Load(), s.jumps.Load(), s.waited.Load(), s.asking.Load()
+		blocks := max(1, (g-got)/feedBlock)
+		log.Printf("make smaller: %s so far; last %ds: %.0f Mbit/s from the server, a block took it %d ms, waited for it %d%% of the time, %d jumps",
+			speed(), int(took.Seconds()), float64(g-got)*8/1e6/took.Seconds(), (a-asking)/blocks/1e6, (w-waited)*100/max(1, int64(took)), j-jumps)
+		last, got, jumps, waited, asking = time.Now(), g, j, w, a
+	}
+	tick := time.NewTicker(time.Minute)
+	defer tick.Stop()
+	for {
+		select {
+		case <-tick.C:
+			say()
+		case <-end:
+			say()
+			return
+		}
+	}
+}
+
+// broke: why the video couldn't be read to its end, nil when nothing went wrong
+func (s *feedSource) broke() error {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.failed
 }
 
 func (s *feedSource) fetchOnce(from, to int64) (data []byte, again bool, err error) {
@@ -81,7 +136,13 @@ func (s *feedSource) fetchOnce(from, to int64) (data []byte, again bool, err err
 		return nil, true, errors.New("the server didn't answer")
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusPartialContent {
+	switch resp.StatusCode {
+	case http.StatusPartialContent:
+	case http.StatusUnauthorized:
+		return nil, false, errors.New("this PC was signed out of the server on the way (add the video again)")
+	case http.StatusNotFound:
+		return nil, false, errors.New("the video isn't on the server any more")
+	default:
 		return nil, resp.StatusCode >= 500, errors.New("the server answered " + resp.Status)
 	}
 	_, total, _ := strings.Cut(resp.Header.Get("Content-Range"), "/")
@@ -172,11 +233,13 @@ func (r *feedReader) Read(b []byte) (int, error) {
 	for n := i + 1; n <= i+feedAhead && n*feedBlock < r.s.size; n++ {
 		r.s.part(n)
 	}
+	t := time.Now()
 	select {
 	case <-p.ready:
 	case <-r.ctx.Done():
 		return 0, r.ctx.Err()
 	}
+	r.s.waited.Add(int64(time.Since(t)))
 	if p.err != nil {
 		return 0, p.err
 	}
@@ -192,12 +255,12 @@ var feeds struct {
 }
 
 // feed gives an address on this computer where ffmpeg can read the server's file, until done is called
-func feed(ctx context.Context, srv *srvFiles, path string) (addr string, done func(), err error) {
+func feed(ctx context.Context, srv *srvFiles, path string) (addr string, s *feedSource, done func(), err error) {
 	ctx, cancel := context.WithCancel(ctx)
-	s := &feedSource{ctx: ctx, srv: srv, path: path, parts: map[int64]*feedPart{}}
+	s = &feedSource{ctx: ctx, srv: srv, path: path, parts: map[int64]*feedPart{}}
 	if _, err := s.fetch(0, 1); err != nil {
 		cancel()
-		return "", nil, err
+		return "", nil, nil, err
 	}
 	feeds.Lock()
 	defer feeds.Unlock()
@@ -205,14 +268,14 @@ func feed(ctx context.Context, srv *srvFiles, path string) (addr string, done fu
 		ln, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
 			cancel()
-			return "", nil, err
+			return "", nil, nil, err
 		}
 		feeds.addr, feeds.m = ln.Addr().String(), map[string]*feedSource{}
 		go (&http.Server{Handler: http.HandlerFunc(serveFeed), ReadHeaderTimeout: 10 * time.Second}).Serve(ln)
 	}
 	name := randHex(24)
 	feeds.m[name] = s
-	return "http://" + feeds.addr + "/" + name, func() {
+	return "http://" + feeds.addr + "/" + name, s, func() {
 		cancel()
 		feeds.Lock()
 		delete(feeds.m, name)
@@ -229,6 +292,7 @@ func serveFeed(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	s.jumps.Add(1)
 	w.Header().Set("Content-Type", "application/octet-stream")
 	http.ServeContent(w, r, "", time.Time{}, &feedReader{s: s, ctx: r.Context()})
 }

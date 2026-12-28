@@ -36,10 +36,10 @@ func TestFeed(t *testing.T) {
 		filesIn(w, r, []fileRoot{{Name: "Films", Path: dir}}, true, strings.TrimPrefix(r.URL.Path, "/hub/files/"))
 	}))
 	defer srv.Close()
-	if _, _, err := feed(context.Background(), &srvFiles{hub: srv.URL, session: "wrong"}, "a.m4v"); err == nil {
+	if _, _, _, err := feed(context.Background(), &srvFiles{hub: srv.URL, session: "wrong"}, "a.m4v"); err == nil {
 		t.Fatal("no error without the right sign-in")
 	}
-	addr, done, err := feed(context.Background(), &srvFiles{hub: srv.URL, session: "code"}, "a.m4v")
+	addr, _, done, err := feed(context.Background(), &srvFiles{hub: srv.URL, session: "code"}, "a.m4v")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +77,7 @@ func TestFeed(t *testing.T) {
 		t.Fatalf("after done: %d", code)
 	}
 
-	addr, done, err = feed(context.Background(), &srvFiles{hub: srv.URL, session: "code"}, "a.m4v")
+	addr, _, done, err = feed(context.Background(), &srvFiles{hub: srv.URL, session: "code"}, "a.m4v")
 	if err != nil {
 		t.Fatal(err)
 	}
