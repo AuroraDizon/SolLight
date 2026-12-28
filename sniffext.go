@@ -4,14 +4,12 @@ import (
 	"bytes"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
 	"unicode/utf8"
 )
 
 // sniffExt reads the start of a file and says which extension it should have
-// (".mkv", ".mp4", ".srt"...), or "" when it can't tell. Used by "Fix missing
-// extensions" in Server files, for files whose extension was lost in a rename.
+// (".mkv", ".mp4", ".srt"...), or "" when it can't tell.
 func sniffExt(p string) string {
 	f, err := os.Open(p)
 	if err != nil {
@@ -157,28 +155,6 @@ func srtStart(s string) bool {
 	return strings.Contains(lines[1], "-->") && strings.Count(lines[1], ":") >= 4
 }
 
-// sniffNames: the extension each named file in dir should have, for those that have no
-// extension of their own (or one that isn't a real extension, like ".Eng Subs").
-func sniffNames(dir string, names []string) (map[string]string, map[string]string) {
-	out, why := map[string]string{}, map[string]string{}
-	for _, n := range names {
-		if !okName(n) {
-			continue
-		}
-		p := filepath.Join(dir, n)
-		if fi, err := os.Stat(p); err != nil || fi.IsDir() {
-			continue
-		}
-		out[n] = sniffExt(p)
-		if out[n] == "" {
-			if w := sniffWhy(p); w != "" {
-				why[n] = w
-			}
-		}
-	}
-	return out, why
-}
-
 // tsAt: where an MPEG transport stream's packets start (0x47 every 188 bytes), or -1
 func tsAt(b []byte, size int) int {
 	for i := 0; i < size && i+size*4 < len(b); i++ {
@@ -187,22 +163,4 @@ func tsAt(b []byte, size int) int {
 		}
 	}
 	return -1
-}
-
-// sniffWhy: why a file's type couldn't be told, in words, or ""
-func sniffWhy(p string) string {
-	f, err := os.Open(p)
-	if err != nil {
-		return "the server can't read it"
-	}
-	defer f.Close()
-	b := make([]byte, 64*1024)
-	n, _ := io.ReadFull(f, b)
-	if n == 0 {
-		return "it's empty"
-	}
-	if bytes.Count(b[:n], []byte{0}) == n {
-		return "it starts with nothing but blank space, so it may not have finished downloading or copying"
-	}
-	return ""
 }

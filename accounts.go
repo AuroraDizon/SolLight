@@ -44,10 +44,10 @@ const appVersion = "1.0.9"
 const appBuild = "2026-12-27 18:07"
 
 var allFeatures = []string{"forum", "notebook", "journal", "watch", "read", "music", "board", "files",
-	"bookmarks", "split", "calls", "voice", "friends", "librarySharing", "linkPreviews", "feedback", "serverFiles"}
+	"bookmarks", "split", "calls", "voice", "friends", "librarySharing", "linkPreviews", "feedback"}
 
 // features that start switched off on a new server
-var featuresOffByDefault = map[string]bool{"files": true, "serverFiles": true}
+var featuresOffByDefault = map[string]bool{"files": true}
 
 type Friend struct {
 	Code   string `json:"code"`
@@ -386,7 +386,7 @@ func roleRank(r string) int {
 func (u *User) is(role string) bool { return u != nil && roleRank(u.Role) >= roleRank(role) }
 
 // manages: admins, and managers: people who look after the media without being admins. A manager
-// may move files and make folders in Server files, choose cover and library pictures, and arrange
+// may choose cover and library pictures, and arrange
 // the Watch menus, and nothing else an admin can (otherwise they're like a member: rank 1).
 func (u *User) manages() bool { return u != nil && (u.Role == "manager" || u.is("admin")) }
 

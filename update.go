@@ -262,7 +262,7 @@ func (d *Desk) restartArgs() []string {
 		}
 		n := strings.TrimLeft(strings.SplitN(a, "=", 2)[0], "-")
 		switch n {
-		case "takeover", "background":
+		case "background":
 			continue
 		case "updated", "update-failed":
 			if !strings.Contains(a, "=") {

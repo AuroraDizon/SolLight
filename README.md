@@ -61,9 +61,6 @@ Journals are end-to-end encrypted in both editions: only your own devices have t
 
 **Running the server**
 - An admin panel for accounts and roles, invite codes, media folders and switching features on or off
-- Optional **Server files**: a two-pane file manager for tidying media folders, with batch renaming,
-  a Trash for putting deleted files back, copies and moves you can stop, and **Make smaller / convert** for videos (H.265, AV1 or H.264,
-  using the graphics card when there is one)
 - Bug reports from inside the app, with a screenshot you can black out first
 - An update check against this project's releases
 
@@ -122,7 +119,7 @@ The short version:
 | `--upload-music "Name=/path"` | a music folder allowed accounts can upload into |
 | `--turn-port 3479` | the relay that helps calls through firewalls (0 turns it off) |
 | `--reset-password NAME --password NEW` | give an account a new password (stop the server first) |
-| `--allow-write "/path"` | Linux, with sudo: let Server files change files in that folder |
+| `--allow-write "/path"` | Linux, with sudo: let people upload into that folder |
 
 Media folders can also be added in the app (Admin › Media folders) instead of with these options.
 

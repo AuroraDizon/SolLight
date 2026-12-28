@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 )
 
@@ -47,15 +48,12 @@ func readJSON(r *http.Request, limit int64, v any) error {
 // tool finds a helper program such as ffmpeg: next to Sol Light itself first (so on Windows
 // you can just drop ffmpeg.exe and ffprobe.exe beside SolLightServer.exe, or unpack ffmpeg into
 // a folder named "ffmpeg" there), then on the PATH, then in the usual install places.
-// extraToolDirs: also looked in first (the desktop app's own ffmpeg, downloaded into its data folder)
-var extraToolDirs []string
-
 func tool(name string) (string, bool) {
 	exe := name
 	if runtime.GOOS == "windows" {
 		exe += ".exe"
 	}
-	dirs := append([]string{}, extraToolDirs...)
+	var dirs []string
 	if self, err := os.Executable(); err == nil {
 		d := filepath.Dir(self)
 		dirs = append(dirs, d, filepath.Join(d, "ffmpeg"), filepath.Join(d, "ffmpeg", "bin"), filepath.Join(d, "tools"))
@@ -92,4 +90,27 @@ func firstOf(s ...string) string {
 		}
 	}
 	return ""
+}
+
+func who(r *http.Request) string {
+	return "The server"
+}
+
+// underDir: p is dir itself or somewhere inside it. A drive or disk root (D:\ or /) already ends
+// in a separator, so one isn't added again (a whole drive like D: couldn't be opened).
+func underDir(p, dir string) bool {
+	if runtime.GOOS == "windows" {
+		p, dir = strings.ToLower(p), strings.ToLower(dir)
+	}
+	if p == dir {
+		return true
+	}
+	if !strings.HasSuffix(dir, string(filepath.Separator)) {
+		dir += string(filepath.Separator)
+	}
+	return strings.HasPrefix(p, dir)
+}
+
+func okName(n string) bool {
+	return n != "" && n != "." && n != ".." && !strings.ContainsAny(n, "/\\\x00") && len(n) <= 255
 }

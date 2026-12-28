@@ -569,7 +569,7 @@ async function importInto(room, b){
 function htmlText(html){ const d = document.createElement("div"); d.innerHTML = sanitize(html); d.querySelectorAll("p,div,br,li,h1,h2,h3,blockquote").forEach(x => x.append(" ")); return d.textContent; }
 
 /* ================================================================ running the app */
-/* pop-out windows (PC): Server files or Organize menus on their own in a second
+/* pop-out windows (PC): Organize menus or a video on their own in a second
    window. That window is light: no chat sync, sounds or notifications, only the one tool. */
 const POP = new URLSearchParams(location.search).get("pop") || "";
 const POPTAB = POP.startsWith("tab:") ? POP.slice(4) : ""; // a room tab (Watch, Read, Forum...) on its own
@@ -600,10 +600,10 @@ const popBtn = (what, before) => Device.app || POP ? null : el("button", {class:
 function popClosed(){ if (POP) window.close(); }
 async function startPop(){
   document.body.classList.add("popwin"); applyLook();
-  document.title = {files: "Server files", menus: "Organize menus", rmenus: "Organize Read menus", mmenus: "Organize Music menus", link: "Video", "conv-pc": "Conversions", "conv-server": "Conversions"}[POP] + " · Sol Light";
+  document.title = {menus: "Organize menus", rmenus: "Organize Read menus", mmenus: "Organize Music menus", link: "Video"}[POP] + " · Sol Light";
   try { await Server.loadConfig(); } catch {}
   await MediaHub.load();
-  if (POP === "conv-pc" || POP === "conv-server") Shrink.panel(POP.slice(5)); else if (POP === "files") ServerFiles.open(); else if (POP === "menus") Watch.organize(); else if (POP === "rmenus") Watch.readOrganize(""); else if (POP === "mmenus") Watch.musicOrganize(""); else if (POP === "link"){ const q = new URLSearchParams(location.search); LinkPlay.open(q.get("u") || "", {at: +q.get("t") || 0}); } else window.close();
+  if (POP === "menus") Watch.organize(); else if (POP === "rmenus") Watch.readOrganize(""); else if (POP === "mmenus") Watch.musicOrganize(""); else if (POP === "link"){ const q = new URLSearchParams(location.search); LinkPlay.open(q.get("u") || "", {at: +q.get("t") || 0}); } else window.close();
 }
 async function startPopTab(){
   const want = new URLSearchParams(location.search).get("room");

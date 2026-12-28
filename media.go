@@ -474,7 +474,7 @@ func (h *Hub) mediaList(w http.ResponseWriter, l *mediaLib, dir string) {
 			continue
 		}
 		if exts[ext] == "" {
-			// a video whose ending was lost (renamed by hand): say so, so it can be fixed in Server files
+			// a video whose ending was lost (renamed by hand): say so, so it can be fixed
 			if l.Kind == "video" && imageExt[ext] == "" && !notVideo[ext] && sniffed < 40 {
 				sniffed++
 				if x := sniffExt(filepath.Join(dir, n)); videoExt[x] != "" {

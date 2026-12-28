@@ -304,7 +304,7 @@ Make the account, then open the **Admin** panel (**›** at the top › Admin) a
   version back** if you want it (the version it replaces is kept too).
 - **The top bar:** the room you're in is at the left; press its name for your other rooms (with how
   many new messages each has) and to join or start one. Everything else is behind the **›** button:
-  video call, voice channels, intercom, friends, music, bookmarks, shared files, Server files, Admin
+  video call, voice channels, intercom, friends, music, bookmarks, shared files, Admin
   and Settings. Whatever is in use, like music that's playing or a call that's ringing, shows beside
   the button until it's done.
 - **Your profile:** press your name at the top, then **Edit profile**. You can add a banner (a wide
@@ -363,7 +363,7 @@ it. TV shows (folders with Season folders, or with several videos) open as usual
 
 **Menus (Watch).** The server's admins can lay out Watch however they like, without
 moving anything on the disk. Press **🗂 Organize menus** (on Watch's first page, in a menu, or in a
-folder). It has two sides like Server files: the server's video folders on the left, the menus on
+folder). It has two sides: the server's video folders on the left, the menus on
 the right.
 
 - **F7 + New menu** makes a menu (or a submenu inside the one open on the right).
@@ -420,8 +420,7 @@ tile that opens it. Read's first page shows the menus, with "▸ All shelves" fo
 **Hide a folder from Watch.** In the organizer, tick a folder (or a whole media folder) on the left
 and press **🙈 Hide from Watch**. It no longer shows on Watch's pages for anyone, admins included,
 and menus that fill from the folder above it leave it out. Admins still find it in the organizer
-(marked 🙈) and in Server files, so it can be sorted there, and anything in it can still be put in
-a menu by hand. **👁 Show on Watch** brings it back. Handy for a "Temp" or "To sort" folder.
+(marked 🙈), and anything in it can still be put in a menu by hand. **👁 Show on Watch** brings it back. Handy for a "Temp" or "To sort" folder.
 
 **Fill a menu from folders (like Plex).** The quickest way: open the menu on Watch and press
 **📂 Fill from a folder…**, open the folder you want, then choose **All its videos in one list**
@@ -480,66 +479,21 @@ To avoid converting on the fly, store videos as MP4 with H.264 video and AAC sou
 file once with, for example:
 `ffmpeg -i "Old movie.avi" -c:v libx264 -crf 20 -c:a aac -b:a 192k "Old movie.mp4"`
 
-### Server files (for admins)
+### Tidying, renaming and converting files
 
-An optional tool for whoever runs the server. It starts **switched off**; an admin turns it on in
-**Admin › Features**, and only the server's admins can use all of it (managers get a smaller Server files:
-looking around, moving things to the other side, and making folders). On a PC, **⧉ Pop out** opens
-Server files or Organize menus in a window of its own.
+That's what [Jupitoria](https://github.com/AuroraDizon/Jupitoria) is for, our app for files on Windows: two
+folders side by side (on your PC, or on a server over SSH), many new names at once, lost endings put back,
+smaller videos, zip and duplicates. Sol Light had these tools itself until 1.0.9, as Server files.
 
-- **Server files** (**›** at the top › Server files) is a two-pane file manager for folders on the
-  server, made for tidying media: rename in place (F2, or ✎; Enter saves and Tab moves on to the next
-  file; a deleted extension is put back), **Batch rename** a whole season at once with a live preview (patterns like
-  `{show} S{s:2}E{e:2}`, find and replace, tidying away tags like 1080p WEB-DL; extensions always stay), **Fix extensions** (looks inside files whose extension is missing and puts the right one back, with a preview), Undo rename, copy and
-  move between the two sides, upload, download, new folder and delete. On a phone it shows one side at
-  a time.
-  - **Deleted by mistake?** Deleting moves things to the **🗑 Trash** (button at the top of Server
-    files). From there, **↶ Put back** returns them to the folder they came from (if something new
-    has that name, the old one comes back as "name (restored)"). Things stay in the Trash for 30 days,
-    then go for good. They still take up space until then: **Empty the Trash** frees it at once. The
-    Trash lives in a hidden `.sollight-trash` folder at the top of each server folder, on the same
-    drive, so deleting even a big folder is instant. Only admins see the Trash. Pick which folders it may open in **Admin › Server files**; nothing outside them can be
-  reached. The server can only change what its own account may:
-  - Linux: the server runs as its own `sollight` account in a sandbox where everything is read only
-    except its data folder, so at first Server files can look but not change anything (it says so,
-    with a 🔒 note and the command). To let it change a folder, run once on the server:
-    `sudo sollight --allow-write "/srv/media"` (several folders can follow, each in quotes). That gives
-    the `sollight` account write access, adds the folder to the service's allowed list, and restarts
-    the server. (`--service` and `--account` change the service and account names if yours differ.)
-    Any folder on the server can be added in Admin › Server files, not only media folders.
-  - Windows: started with "Run at startup", the server runs as Windows' SYSTEM account and can
-    change folders on the PC's own drives. It can't see mapped network drives (like Z:).
-- **🗜 Make smaller / convert…** (admins, and anyone for their own PC's folders): pick videos and it
-  saves them again in a format that takes less space. **H.265** (recommended) is usually a third to
-  half smaller than H.264 and looks the same; **AV1** is smaller still but needs a newer graphics card
-  to make (NVIDIA 40 series, Intel Arc, AMD 7000) and newer devices to play; **H.264** plays on
-  everything but takes the most space (use it for a device that can't play the others). Each video
-  is checked first to show how much it would save; nothing is made until you press **Start**. The
-  work can run on the server (it carries on with the app closed) or, in the Windows app, on your PC,
-  which uses its graphics card when it can and is much faster; it reads the video from the server and
-  sends the new copy back. The new copy is saved beside the original as "Name (smaller).mkv", checked
-  (it plays through, same length, same sound and subtitle tracks) and thrown away if it isn't clearly
-  smaller. The original stays until you choose **Use the new one**, **Keep both** or **Throw the new
-  one away**. Sound, subtitles and chapters are copied unchanged; HDR videos are left alone. It needs
-  ffmpeg: the Windows app offers to download it (free, GPL licence, about 200 MB from GitHub); on a
-  Linux server, `sudo apt install ffmpeg`.
-- **Stopping a copy, move or upload:** the bar along the bottom has **■ Stop**. What was already
-  finished stays where it went (for a move, those originals are gone, as they would be after a move);
-  the file being copied is thrown away, the rest aren't touched, and anything you were replacing is
-  kept. Afterwards it says how many were done.
-- **This PC's folders** (Windows app): in Server files, **💻 This PC's folders…** adds folders from
-  the PC you're sitting at. They show beside the server's folders (marked 💻), only for you and only
-  on that PC, so either side can be this PC or the server, or this PC on both sides. You can rename,
-  move, copy and delete in them, and **F5 Copy** / **F6 Move** between this PC and the server (the app
-  sends the files straight to the server, so big videos are fine). Deleting on a Windows PC puts things
-  in the Windows **Recycle Bin**, where you can restore them as usual. (On a drive without a Recycle
-  Bin, Windows asks first before deleting for good.) The Linux app uses its own 🗑 Trash, like the
-  server's.
-  Folders Windows protects (the top of C:, Program Files, Windows) show 🔒 read only. Your own folders
-  further in and other drives can be changed. To change protected folders too, press **🛡 Open as
-  administrator** on the lock bar: Windows asks you to allow it, and Sol Light opens again with
-  administrator rights until it closes. A few folders stay locked even then, because Windows keeps them
-  for itself. While it runs as administrator, Windows won't let you drag files in from Explorer.
+People can upload into a media folder from Sol Light when that's switched on for it (Admin › Media
+folders). On Linux the server runs in a sandbox where everything is read only except its data folder, so
+let it write there first, once: `sudo sollight --allow-write "/srv/media"` (several folders can follow, each
+in quotes). That gives the `sollight` account write access, adds the folder to the service's allowed list,
+and restarts the server. (`--service` and `--account` change those names if yours differ.)
+
+What was in the Trash of Server files waits in hidden `.sollight-trash` folders at the top of the folder it
+came from, and goes for good 30 days after it was deleted. To get something back before that, move it out by
+hand.
 
 ## 8. Letting people reach the server
 
@@ -586,9 +540,8 @@ certificate never arrives, ask your provider, or use Locked with Tailscale.
 - **Sol Light (open):** start a room and add people from the room's settings.
   **Locked:** start a room and give people its phrase in person or by text.
 - Roles: **member**, **moderator** (can switch members off, make invites and read feedback),
-  **manager** (looks after the media: moves files and makes folders in Server files, chooses cover
-  and library pictures, arranges the Watch menus; can't rename, delete, copy or upload files, and has
-  none of the other admin pages) and **admin** (everything). Change them in Admin › People.
+  **manager** (looks after the media: chooses cover and library pictures and arranges the menus; has none of
+  the other admin pages) and **admin** (everything). Change them in Admin › People.
 
 ---
 
@@ -687,9 +640,7 @@ Nothing to install: reload the page after the server is updated.
 ### Keeping a server safe
 
 - Keep **Registration** on "By invite code" (the default) unless you really want anyone to join.
-- Give **admin** only to people you'd hand the server's keys to. Admins can use Server files when
-  it's switched on, and that reaches the server's own files.
-- Leave **Server files** off (Admin › Features) unless you use it.
+- Give **admin** only to people you'd hand the server's keys to.
 - On the open edition, use `--domain` so everything goes over HTTPS. Don't forward port 47901 on
   your router: it's plain, unencrypted HTTP.
 - Sol Light Locked only answers the home network and Tailscale. Don't put it behind Tailscale Funnel

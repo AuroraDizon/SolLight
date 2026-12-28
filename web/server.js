@@ -51,7 +51,6 @@ const FEATURE_LABELS = {
   files: "Files tab", bookmarks: "Bookmarked messages", split: "Split screen", calls: "Video calls",
   voice: "Voice channels", friends: "Friends and friend codes", librarySharing: "Sharing libraries with friends",
   linkPreviews: "Link previews", feedback: "Send feedback",
-  serverFiles: "Server files: a file manager for folders on the server, for renaming and tidying media (admins only)",
 };
 // the app's tab names, and the server switch each one follows
 const SERVER_FEATURE = {forum: "forum", note: "notebook", diary: "journal", board: "board", watch: "watch", read: "read", files: "files"};
@@ -531,7 +530,7 @@ async function openAdmin(tab = "server"){
   let st;
   try { st = await Server.api("/hub/admin/state"); } catch (e){ return toast(e.message, 5000); }
   const admin = st.you === "admin";
-  const tabs = admin ? [["server", "Server"], ["features", "Features"], ["libs", "Media folders"], ["media", "Chat media"], ["people", "People"], ["invites", "Invites"], ["rooms", "Rooms"], ["feedback", "Feedback"], ["bugs", "Bug reports"], ...(st.settings.features.serverFiles ? [["sfolders", "Server files"]] : [])]
+  const tabs = admin ? [["server", "Server"], ["features", "Features"], ["libs", "Media folders"], ["media", "Chat media"], ["people", "People"], ["invites", "Invites"], ["rooms", "Rooms"], ["feedback", "Feedback"], ["bugs", "Bug reports"]]
     : [["people", "People"], ["invites", "Invites"], ["feedback", "Feedback"]];
   if (!tabs.some(t => t[0] === tab)) tab = tabs[0][0];
   const s = JSON.parse(JSON.stringify(st.settings));
@@ -585,8 +584,6 @@ async function openAdmin(tab = "server"){
     } else if (tab === "features"){
       put(sec, el("p", {class: "note"}, "Switch parts of Sol Light on or off for everyone on this server. Rooms can still switch their own tabs off."),
         ...st.allFeatures.map(f => sw(FEATURE_LABELS[f] || f, s.features[f] !== false, v => s.features[f] = v)), saveBtn());
-    } else if (tab === "sfolders"){
-      ServerFiles.adminFolders(sec);
     } else if (tab === "libs"){
       libsTab(sec, st.media);
     } else if (tab === "media"){
@@ -601,7 +598,7 @@ async function openAdmin(tab = "server"){
     } else if (tab === "people"){
       for (const u of st.users){
         const role = el("select", {class: "field", style: "width:auto", disabled: !admin, onchange: async e => { try { await Server.api("/hub/admin/user", {id: u.id, role: e.target.value}); toast("Changed."); } catch (x){ toast(x.message, 6000); reopen(); } }},
-          ...["member", "moderator", "manager", "admin"].map(r => el("option", {value: r, selected: u.role === r, title: r === "manager" ? "Moves files and makes folders in Server files, chooses cover pictures, arranges the Watch menus" : ""}, r)));
+          ...["member", "moderator", "manager", "admin"].map(r => el("option", {value: r, selected: u.role === r, title: r === "manager" ? "Chooses cover pictures and arranges the Watch, Read and Music menus" : ""}, r)));
         const libs = st.libs.filter(l => l.upload);
         put(sec, el("div", {class: "friend" + (u.disabled ? " off" : "")},
           avatarEl({name: u.display, avatar: u.avatar}),
@@ -679,7 +676,6 @@ async function roomMembersSection(r){
 function serverButtons(){
   $("#friendsBtn").hidden = !Server.on("friends");
   $("#adminBtn").hidden = !Server.isMod();
-  if (typeof ServerFiles !== "undefined") ServerFiles.check();
   $("#voiceBtn").hidden = !Server.on("voice");
   $("#callBtn").hidden = !Server.on("calls");
   $("#bmBtn").hidden = !Server.on("bookmarks");

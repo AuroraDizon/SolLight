@@ -1081,23 +1081,6 @@ b[data-pcard]:hover,span.who[data-pcard]:hover{text-decoration:underline}
 #upProg .up-stop{position:absolute;right:10px;top:50%;transform:translateY(-55%);padding:2px 10px}
 #upProg{padding-right:110px}
 /* Make smaller / convert */
-.shr-modal{width:min(900px,100%)!important}
-.shr-fmt{align-items:flex-start}
-.shr-fmt input{margin-top:5px}
-.shr-list{display:grid;gap:6px;margin-top:8px}
-.shr-row{display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border-radius:10px;background:rgba(255,255,255,.05)}
-.shr-row input{margin-top:4px}
-.shr-dot{width:13px;flex:none}
-.shr-q .btn[aria-pressed="true"]{background:rgba(var(--mine-rgb),.8);color:var(--white);border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
-.shr-x{flex:none;width:30px;height:30px;padding:0}
-.shr-bug{margin-left:auto}
-.shr-main{flex:1;min-width:0}
-.shr-main b{overflow-wrap:anywhere}
-.shr-st{font-size:.92em;margin-top:2px}
-.shr-ready{background:rgba(var(--glow-rgb),.12)}
-.shr-failed .shr-st,.shr-notworth .shr-st{opacity:.85}
-.shr-bar{height:5px;border-radius:3px;background:rgba(255,255,255,.1);margin-top:5px;overflow:hidden}
-.shr-bar i{display:block;height:100%;background:var(--accent,#c9a063);transition:width .5s}
 .hist-link{cursor:pointer;text-decoration:underline dotted}
 .trash-row{display:flex;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.06)}.trash-what{flex:1;min-width:0;overflow-wrap:anywhere}
 .gif{position:relative;max-width:100%;margin:4px 0;border-radius:10px;overflow:hidden;background:rgba(255,255,255,.04)}

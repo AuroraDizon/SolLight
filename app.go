@@ -69,13 +69,12 @@ func serveStatic(w http.ResponseWriter, r *http.Request) {
 // ------------------------------------------------------------------ desktop mode
 
 type DeskCfg struct {
-	DeviceKey   string     `json:"deviceKey"`
-	UIPort      int        `json:"uiPort"`
-	KeepRunning bool       `json:"keepRunning"`
-	Startup     bool       `json:"startWithWindows"`
-	Games       bool       `json:"shareGames"`
-	Media       bool       `json:"shareMedia"`
-	PCFolders   []fileRoot `json:"pcFolders,omitempty"` // this PC's folders shown in Server files (pcfiles.go)
+	DeviceKey   string `json:"deviceKey"`
+	UIPort      int    `json:"uiPort"`
+	KeepRunning bool   `json:"keepRunning"`
+	Startup     bool   `json:"startWithWindows"`
+	Games       bool   `json:"shareGames"`
+	Media       bool   `json:"shareMedia"`
 	// WindowBrowser: which browser shows Sol Light's window ("" = the usual: Edge on Windows)
 	WindowBrowser string `json:"windowBrowser,omitempty"`
 }
@@ -210,7 +209,7 @@ func (d *Desk) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		d.mu.Lock()
 		out := map[string]any{"desktop": true, "keepRunning": d.cfg.KeepRunning, "startup": d.cfg.Startup,
 			"games": d.cfg.Games, "media": d.cfg.Media, "dataDir": d.dir, "protected": strings.HasPrefix(d.cfg.DeviceKey, "dpapi:") || dpapiAvailable(),
-			"activitySupported": activitySupported(), "elevated": isElevated(), "os": runtime.GOOS,
+			"activitySupported": activitySupported(), "os": runtime.GOOS,
 			"updated": d.updated, "updateFailed": d.updFailed, "updateAsset": updateAsset(),
 			"browse": d.win.canBrowse(), "windowBrowser": d.cfg.WindowBrowser, "windowBrowsers": windowBrowsers(), "windowDefault": usualWindowBrowser()}
 		if _, err := os.Stat(filepath.Join(d.dir, "carry.json")); err == nil {
@@ -257,23 +256,6 @@ func (d *Desk) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		d.actAt = time.Time{}
 		d.actMu.Unlock()
 		jsonOut(w, 200, map[string]bool{"ok": true})
-	case p == "/api/local/shrink":
-		deskShrink.tmp = filepath.Join(d.dir, "smaller-work")
-		deskShrink.serve(w, r, d.pcRoots(), "pc")
-	case p == "/api/local/ffmpeg": // the app's own ffmpeg: GET how it's going, POST fetch it
-		if r.Method == "POST" {
-			if runtime.GOOS != "windows" {
-				fail(w, 400, "On Linux, install it with: sudo apt install ffmpeg")
-				return
-			}
-			go getFFmpeg(d.dir)
-		}
-		ffGet.Lock()
-		out := map[string]any{"have": ffmpegOK() && !ffGet.busy, "busy": ffGet.busy, "error": ffGet.err, "done": ffGet.done, "total": ffGet.total, "os": runtime.GOOS}
-		ffGet.Unlock()
-		jsonOut(w, 200, out)
-	case strings.HasPrefix(p, "/api/local/files/"):
-		d.pcFiles(w, r, strings.TrimPrefix(p, "/api/local/files/"))
 	case p == "/api/local/clipboard" && r.Method == "GET": // the app's own Paste, without the browser's permission
 		t, err := clipRead()
 		if err != nil {
@@ -421,28 +403,6 @@ func (d *Desk) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fetchForPreview(w, r.URL.Query().Get("url"))
 	case p == "/api/local/activity":
 		jsonOut(w, 200, d.activity())
-	case p == "/api/local/elevate" && r.Method == "POST": // Server files: open again with administrator rights, only when asked
-		if runtime.GOOS != "windows" {
-			fail(w, 400, "Only on Windows.")
-			return
-		}
-		exe, err := os.Executable()
-		if err != nil {
-			fail(w, 500, err.Error())
-			return
-		}
-		args := []string{"--takeover"}
-		for _, a := range os.Args[1:] {
-			if a != "--takeover" && a != "-takeover" && a != "--background" && a != "-background" {
-				args = append(args, a)
-			}
-		}
-		if err := runElevated(exe, args); err != nil {
-			fail(w, 409, "Windows didn't allow it (the prompt was answered No, or this account isn't an administrator).")
-			return
-		}
-		jsonOut(w, 200, map[string]bool{"ok": true})
-		go func() { time.Sleep(400 * time.Millisecond); d.quit() }() // the new copy takes over the window's port
 	case p == "/api/local/quit" && r.Method == "POST":
 		jsonOut(w, 200, map[string]bool{"ok": true})
 		go func() { time.Sleep(300 * time.Millisecond); d.quit() }()
@@ -633,7 +593,6 @@ func main() {
 	updVer := flag.String("update-version", "", "(used by one-click updates)")
 	updated := flag.String("updated", "", "(used by one-click updates) this copy was just updated to this version")
 	updFailed := flag.String("update-failed", "", "(used by one-click updates) the update to this version didn't start")
-	takeover := flag.Bool("takeover", false, "wait for the copy already running to close, then take its place (used by \"open as administrator\")")
 	turnPort := flag.Int("turn-port", 3479, "server: port for the call relay (0 turns it off)")
 	var videoLibs, musicLibs libFlag
 	flag.Var(&videoLibs, "video", `server: share a folder of videos, as "Name=/path" (can be given more than once)`)
@@ -646,7 +605,7 @@ func main() {
 	resetUser := flag.String("reset-password", "", "server: give this account a new password (stop the server first; with --data and --password), then stop")
 	newPass := flag.String("password", "", "with --reset-password: the new password")
 	version := flag.Bool("version", false, "print the version and stop")
-	allowW := flag.Bool("allow-write", false, "Linux server, with sudo: let Sol Light change files in the folders named after it (Server files), then restart it")
+	allowW := flag.Bool("allow-write", false, "Linux server, with sudo: let Sol Light change files in the folders named after it (for uploads and covers), then restart it")
 	allowSvc := flag.String("service", "sollight", "with --allow-write: the systemd service's name")
 	allowUser := flag.String("account", "sollight", "with --allow-write: the account the server runs as")
 	flag.Parse()
@@ -728,9 +687,6 @@ func main() {
 	}
 	// 47841: Sol Light's own local port.
 	d.cfg = DeskCfg{UIPort: 47841}
-	extraToolDirs = append(extraToolDirs, filepath.Join(d.dir, "ffmpeg", "bin"))
-	pcTrash.file = filepath.Join(d.dir, "pc-trash.json")
-	go pcTrash.loop()
 	if raw, err := os.ReadFile(d.cfgPath()); err == nil {
 		json.Unmarshal(raw, &d.cfg)
 	}
@@ -743,14 +699,6 @@ func main() {
 	d.save()
 
 	c := &http.Client{Timeout: 1500 * time.Millisecond}
-	for i := 0; *takeover && i < 40; i++ { // the copy that started us is closing; wait until its port is free
-		resp, err := c.Get(fmt.Sprintf("http://127.0.0.1:%d/api/ping", d.cfg.UIPort))
-		if err != nil {
-			break
-		}
-		resp.Body.Close()
-		time.Sleep(250 * time.Millisecond)
-	}
 	if resp, err := c.Get(fmt.Sprintf("http://127.0.0.1:%d/api/ping", d.cfg.UIPort)); err == nil {
 		resp.Body.Close()
 		if tok, err := os.ReadFile(filepath.Join(d.dir, "session3.token")); err == nil && !*noWindow {
@@ -795,7 +743,7 @@ func main() {
 			idle := !d.uiLast.IsZero() && time.Since(d.uiLast) > 10*time.Minute
 			keep := d.cfg.KeepRunning
 			d.mu.Unlock()
-			if idle && !keep && !deskShrink.working() { // not in the middle of converting a video
+			if idle && !keep {
 				d.quit()
 			}
 		}

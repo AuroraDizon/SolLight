@@ -427,7 +427,7 @@ const Watch = (() => {
     const before = JSON.stringify([menus, canMenus]);
     loadMenus().then(() => { if (!now && JSON.stringify([menus, canMenus]) !== before) draw(); });
   }
-  // folders an admin kept off the front of Watch (still in Organize menus and Server files)
+  // folders an admin kept off the front of Watch (still in Organize menus)
   const isOff = (l, p) => offWatch.some(h => h.lib === l && (!h.path || p === h.path || (p || "").startsWith(h.path + "/")));
   async function setOff(items, hide){
     try { const j = await Server.api("/hub/menus/hide" + mq(), {items, hide}); offWatch = j.hiddenFolders || []; await loadMenus(); }
@@ -529,7 +529,7 @@ const Watch = (() => {
       : "Nothing in this menu yet."));
     return out;
   }
-  /* ---- Organize menus: two sides like Server files ("like Total Commander").
+  /* ---- Organize menus: two sides, like Total Commander.
      Left: the server's video folders. Right: the menus. Pick things on the left and press
      "Put in this menu →" (F5); each thing lives in one menu only, so putting it somewhere moves it.
      Right side: open a menu with Enter or a double press, make one (F7), rename (F2), move (F6),
@@ -621,8 +621,8 @@ const Watch = (() => {
         el("span", {class: "fm-ico"}, r.kind === "movie" ? "🎬" : r.kind === "dir" ? "📁" : r.kind === "file" ? SET().file : r.kind === "lib" ? SET().lib : ""),
         el("span", {class: "fm-name"}, r.kind === "file" ? niceName(r.name).title || r.name : r.name),
         r.kind === "dir" || r.kind === "lib" || r.kind === "movie" ? el("button", {class: "btn small mo-open", title: "Open the folder", onclick: e => { e.stopPropagation(); orgEnter(r); }}, "Open ›") : null,
-        r.unreadable ? el("small", {class: "mo-where", title: "The server isn't allowed to open this folder: see Admin › Server files for the command that lets it"}, "🔒 can't open") : null,
-        r.lib && isOff(r.lib, r.path || "") ? el("small", {class: "mo-where", title: "Hidden from Watch: only admins see it here and in Server files"}, "🙈 hidden") : null,
+        r.unreadable ? el("small", {class: "mo-where", title: "The server isn't allowed to open this folder: see Media folders in the guide for the command that lets it"}, "🔒 can't open") : null,
+        r.lib && isOff(r.lib, r.path || "") ? el("small", {class: "mo-where", title: "Hidden from Watch: only admins see it here"}, "🙈 hidden") : null,
         where ? el("small", {class: "mo-where", title: where.how === "fills" ? "This folder fills that menu" : "Already in that menu"}, (where.how === "fills" ? "📂 fills " : "✓ ") + where.menu.name) : null);
     };
     const lpicked = leftRows().filter(r => L.sel.has(r.key)).length;
@@ -659,7 +659,7 @@ const Watch = (() => {
       b(`F5 Put in ${m ? "“" + m.name + "”" : "a menu"} →`, orgPut, nl > 0 && !!m, m ? "Puts the picked folders and videos in this menu (taking them out of any other menu)" : "Open a menu on the right first"),
       b("F9 📂 Fill from folders", orgFill, !!m && leftRows().some(r => L.sel.has(r.key) && (r.kind === "dir" || r.kind === "lib")), m ? "Like Plex: this menu shows everything in the ticked folders, and new files there too" : "Open a menu on the right first"),
       (() => { const t = leftRows().filter(r => L.sel.has(r.key) && (r.kind === "dir" || r.kind === "lib")), allOff = t.length && t.every(r => isOff(r.lib, r.path));
-        return b(allOff ? "👁 Show on " + tab : "🙈 Hide from " + tab, async () => { await setOff(t.map(r => ({lib: r.lib, path: r.path})), !allOff); L.sel.clear(); orgDraw(); toast(allOff ? `Shown on ${tab} again.` : `Hidden from ${tab}. Admins and managers still find it here and in Server files.`); },
+        return b(allOff ? "👁 Show on " + tab : "🙈 Hide from " + tab, async () => { await setOff(t.map(r => ({lib: r.lib, path: r.path})), !allOff); L.sel.clear(); orgDraw(); toast(allOff ? `Shown on ${tab} again.` : `Hidden from ${tab}. Admins and managers still find it here.`); },
           t.length > 0, `Keeps the ticked folders off ${tab}'s pages for everyone (you can still sort them here)`); })(),
       b("F7 + New menu", orgNew, true, m ? "A submenu inside " + m.name : "A menu on Watch's first page"),
       b("F2 Rename", orgRename, nr === 1 && rightRows().some(r => R.sel.has(r.key) && r.kind === "menu")),
@@ -1121,8 +1121,7 @@ const Watch = (() => {
     if (list.more) out.push(el("p", {class: "note"}, "This shows the first 3,000 movies. Open a folder above to see the rest."));
     if ((list.lost || []).length) out.push(el("p", {class: "note warn"},
       `${list.lost.length === 1 ? `“${list.lost[0]}” is a video that has` : `${list.lost.length} videos here have`} lost the ending of ${list.lost.length === 1 ? "its" : "their"} name (like .mkv or .mp4), so ${list.lost.length === 1 ? "it can't" : "they can't"} play. `,
-      Server.isAdmin() && typeof ServerFiles !== "undefined" && Server.on("serverFiles") ? el("button", {class: "btn", onclick: () => ServerFiles.open && ServerFiles.open()}, "Open Server files") : null,
-      Server.isAdmin() ? " Open the folder in Server files and press 🩹 Fix extensions." : " Ask an admin to press 🩹 Fix extensions for this folder in Server files."));
+      "Jupitoria, our app for files, puts the endings back (Fix endings)."));
     if (!dirs.length && !files.length && !(list.lost || []).length) out.push(el("p", {class: "note"}, "Nothing playable in this folder. (Watch shows videos: .mp4, .mkv, .avi, .mov, .webm, .ts, .wmv, .mpg and the like.)"),
       list.nskipped ? el("p", {class: "note"}, `The server sees ${list.nskipped} ${list.nskipped === 1 ? "thing" : "things"} here that ${list.nskipped === 1 ? "isn't" : "aren't"} shown: `,
         (list.skipped || []).map(x => `“${x.name}” (${x.why})`).join(", ") + (list.nskipped > (list.skipped || []).length ? "…" : "") + ".") : null);
@@ -1822,23 +1821,3 @@ const Watch = (() => {
   };
 })();
 
-/* time left, from how fast it has gone so far: "about 25 min left" */
-function timeLeft(sec){
-  if (!(sec > 0)) return "";
-  if (sec < 60) return "less than a minute left";
-  const m = Math.round(sec / 60);
-  if (m < 60) return `about ${m} min left`;
-  const h = Math.floor(m / 60), r = m % 60;
-  return `about ${h} h${r ? " " + r + " min" : ""} left` + (sec > 6 * 3600 ? ` (done around ${new Date(Date.now() + sec * 1000).toLocaleTimeString([], {weekday: "short", hour: "numeric", minute: "2-digit"})})` : "");
-}
-// speed over the last half minute or so; a time only once 10 seconds have gone by
-function etaMeter(){
-  const pts = [];
-  return (done, total) => {
-    const now = Date.now(); pts.push([now, done]);
-    while (pts.length > 2 && now - pts[1][0] > 30000) pts.shift();
-    const [t0, d0] = pts[0];
-    if (now - t0 < 10000 || done <= d0 || !(total > done)) return "";
-    return timeLeft((total - done) / ((done - d0) / ((now - t0) / 1000)));
-  };
-}

@@ -56,8 +56,8 @@ func (h *Hub) menuFile(set string) string {
 	return filepath.Join(h.dir, "menus.json")
 }
 
-// folders kept off the front of Watch for everyone (admins still reach them in Organize menus
-// and Server files): <data>/watch-hidden.json
+// folders kept off the front of Watch for everyone (admins still reach them in Organize menus):
+// <data>/watch-hidden.json
 func (h *Hub) hiddenFile(set string) string {
 	if set != "" {
 		return filepath.Join(h.dir, set+"-hidden.json")

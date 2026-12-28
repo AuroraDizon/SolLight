@@ -11,8 +11,4 @@ func TestUnderDir(t *testing.T) {
 			t.Errorf("%q in %q", c.p, c.d)
 		}
 	}
-	// a server folder of "/" : opening something inside works
-	if p, _, err := fmPathIn([]fileRoot{{Name: "all", Path: "/"}}, 0, "tmp", true); err != nil || p != "/tmp" {
-		t.Errorf("root folder: %q %v", p, err)
-	}
 }

@@ -276,20 +276,12 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.admin(w, r, u, strings.TrimPrefix(p, "/hub/admin/"))
 	case p == "/hub/rooms" || strings.HasPrefix(p, "/hub/rooms/"):
 		h.roomsAPI(w, r, u, strings.TrimPrefix(strings.TrimPrefix(p, "/hub/rooms"), "/"))
-	case strings.HasPrefix(p, "/hub/files/"):
-		h.files(w, r, u, strings.TrimPrefix(p, "/hub/files/"))
 	case p == "/hub/history":
 		h.history(w, r, u)
 	case p == "/hub/watchlog":
 		h.watchLog(w, r, u)
 	case p == "/hub/friends" || strings.HasPrefix(p, "/hub/friends/"):
 		h.friends(w, r, u, strings.TrimPrefix(strings.TrimPrefix(p, "/hub/friends"), "/"))
-	case p == "/hub/shrink": // Server files › Make smaller… (admins)
-		if !u.is("admin") {
-			fail(w, 403, "Only the server's admins can do that.")
-			return
-		}
-		hubShrink.serve(w, r, allFileRoots(), "server")
 	case p == "/hub/gifs": // GIF search: the admin's key, for the app to ask GIPHY itself (their rules)
 		acct.mu.Lock()
 		k, rt := acct.d.Settings.GifKey, acct.d.Settings.GifRating
@@ -817,7 +809,6 @@ func runHub(addr, dir string, maxMB int64, turnPort int, libs []*mediaLib, domai
 		log.Printf("setup: no accounts yet. The first account becomes the admin. %s it needs the setup code %s (also in %s)", map[bool]string{true: "From any other computer", false: "From outside this computer and its home network"}[edition == "locked"], setupCode, filepath.Join(dir, "setup-code.txt"))
 	}
 	acct.mu.Unlock()
-	setupFileRoots(dir, nil)
 	hubTrash.file = filepath.Join(dir, "trash.json")
 	go hubTrash.loop()
 	bugs.dir = filepath.Join(dir, "bugs")

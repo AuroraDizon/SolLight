@@ -3,7 +3,7 @@ package main
 /* sudo sollight --allow-write "/srv/media" ["/other/folder" ...]
 
    On Linux the server runs as its own "sollight" account inside a systemd sandbox that keeps
-   everything read-only except its data folder. That's safe, but Server files can't rename, move or
+   everything read-only except its data folder. That's safe, but people can't upload or
    delete anything. This one command opens a folder up for writing: it gives the sollight account
    read and write access (ACLs, also for files added later), lets it pass through the folders above,
    adds the folder to the service's ReadWritePaths in a drop-in file, and restarts the server. */

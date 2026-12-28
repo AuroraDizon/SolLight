@@ -12,7 +12,7 @@ import (
 Finding cover pictures that are already sitting in the media folders, whatever they're called.
 
 A video's picture, best first:
-  - "Film-poster.jpg", the one chosen in Sol Light (Watch › 🖼, or Server files › Make it the cover)
+  - "Film-poster.jpg", the one chosen in Sol Light (Watch › 🖼)
   - "Film.jpg" beside "Film.mkv" (same name)
   - "Film-poster.jpg", "Film cover.png", "Film.thumb.jpg" and the like (Kodi and Plex names)
   - the same with the year or punctuation left out ("Batman Forever.jpg" for "Batman Forever (1995).mkv")
