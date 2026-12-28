@@ -128,8 +128,6 @@ Media folders can also be added in the app (Admin › Media folders) instead of 
 - **Not signed on Windows**, so Windows SmartScreen warns on first start (see [Download](#download)).
 - **Phone battery:** Sol Light keeps a connection open so messages arrive at once. On some phones that
   uses more battery than other chat apps. Settings › Look › "Stars twinkle" off saves a little.
-- **Converting videos with the graphics card** is new and has had very little testing on real cards.
-  If a conversion fails, convert on the server instead.
 - **English only** for now.
 - **Video sites inside the Android app:** YouTube and the other video players shown in Watch run inside
   the app's window. Only well-known video sites are shown this way.
@@ -159,13 +157,13 @@ android/build.sh                                                 # Android (see 
 Leave Windows builds unstripped (no `-ldflags "-s -w"`): stripped Go programs are flagged by
 antivirus software far more often. The Windows icon and version details come from
 `rsrc_windows_amd64.syso`. After changing `sollight.ico` or the version, remake it with
-`python3 tools/winres.py sollight.ico 1.0.9`.
+`python3 tools/winres.py sollight.ico 1.1.0`.
 
 The Android build makes its own signing key the first time (`android/key.jks`, with its password in
 `android/key.pass`). Keep both safe and private: updates to the app must be signed with the same key.
 
 For one-click updates, each release also carries `SolLight-update.json` and its signature, made with
-`go run ./tools/signrelease -key update.key -version 1.0.9 -out DIR SolLight.exe SolLight.apk sollight sollight-arm64`.
+`go run ./tools/signrelease -key update.key -version 1.1.0 -out DIR SolLight.exe SolLight.apk sollight sollight-arm64`.
 The apps only install what that key signed (its public half is in `update.go`). Keep `update.key`
 private and out of git.
 
