@@ -167,7 +167,7 @@ const gateSky = (() => {
     raf = requestAnimationFrame(draw);
   }
   function start(){ if (on) return; on = true; document.body.classList.add("gate-on"); reset(); last = 0; raf = requestAnimationFrame(draw); }
-  function stop(){ on = false; cancelAnimationFrame(raf); document.body.classList.remove("gate-on"); band = null; stars = []; falls = []; }
+  function stop(){ on = false; cancelAnimationFrame(raf); document.body.classList.remove("gate-on"); band = null; stars = []; falls = []; c.width = c.height = 0; } // a full-screen picture's worth of memory
   addEventListener("resize", () => { if (!on) return; clearTimeout(reset.t); reset.t = setTimeout(reset, 150); });
   document.addEventListener("visibilitychange", () => { if (!on) return; cancelAnimationFrame(raf); if (!document.hidden){ last = 0; raf = requestAnimationFrame(draw); } });
   new MutationObserver(() => $("#login").hidden ? stop() : start()).observe($("#login"), {attributes: true, attributeFilter: ["hidden"]});
@@ -706,7 +706,7 @@ function selectRoom(room){
   if (S.dirty && S.page) savePage();
   SplitPage.flush();
   Rooms.current = room; localStorage.setItem("sl.room", room.id); glowRooms.delete(room.id);
-  S.nodes.clear(); S.page = null; S.stick = true;
+  S.nodes.clear(); S.showAll.clear(); S.page = null; S.stick = true;
   roomLayout(room); Files.roomChanged();
   Board.mount(room);
   Layout.roomChanged();
@@ -1026,8 +1026,16 @@ let resizeT; addEventListener("resize", () => { clearTimeout(resizeT); resizeT =
 
 /* ================================================================ messages */
 const scroller = $("#scroller");
-scroller.addEventListener("scroll", () => { S.stick = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 90; });
+// at the newest message the chat stays there, also while pictures above it load; only scrolling up lets go
+let lastTop = 0;
+scroller.addEventListener("scroll", () => {
+  const top = scroller.scrollTop;
+  if (scroller.scrollHeight - top - scroller.clientHeight < 90) S.stick = true;
+  else if (top < lastTop - 1) S.stick = false;
+  lastTop = top;
+});
 function toBottom(){ scroller.scrollTop = scroller.scrollHeight; }
+if ("ResizeObserver" in window) new ResizeObserver(() => { if (S.stick) toBottom(); }).observe($("#msgList"));
 /* reactions besides the heart: one record per person, message and emoji, "rx:<msg>:<person>:<n>" */
 const REACTS = ["👍", "👎", "😂", "😮", "😢", "😡", "🎉", "🔥", "🙏", "👀"];
 function reactions(r, m){
@@ -1069,15 +1077,28 @@ function renderMessages(opts = {}){
   const out = []; let lastDay = "", prev = null;
   for (const m of list){
     const day = new Date(m.ts*1000).toDateString();
-    if (day !== lastDay){ out.push(el("div", {class:"day"}, fmtDay(m.ts))); lastDay = day; prev = null; }
+    if (day !== lastDay){
+      const dk = "day:" + day, label = fmtDay(m.ts); let d = S.nodes.get(dk);
+      if (!d || d.key !== label) S.nodes.set(dk, d = {key: label, node: el("div", {class:"day"}, label)});
+      out.push(d.node); lastDay = day; prev = null;
+    }
     const cont = prev && prev.author === m.author && m.ts - prev.ts < 300;
     const hs = hearts(r, m), prof = profileByName(r, m.author);
     const key = JSON.stringify([m.mod, cont, hs, prof?.avatar?.length, m.pv && m.pv.img || !!m.pv, [...reactions(r, m)]]);
     let c = S.nodes.get(m.uid);
-    if (!c || c.key !== key){ c = {key, node: msgNode(r, m, cont, hs, prof)}; S.nodes.set(m.uid, c); }
+    if (!c || (c.key !== key && !c.node.querySelector(".text-edit"))){ c = {key, node: msgNode(r, m, cont, hs, prof)}; S.nodes.set(m.uid, c); }
     out.push(c.node); prev = m;
   }
-  $("#msgList").replaceChildren(...out);
+  // only touched when something changed, so text being selected in the chat stays selected
+  const box = $("#msgList"), have = [...box.children].filter(n => !n.classList.contains("deliv"));
+  if (have.length !== out.length || have.some((n, i) => n !== out[i])){
+    const used = new Set(out);
+    for (const n of [...box.children]) if (!used.has(n)) n.remove();
+    let at = box.firstChild; // the ones that stay aren't moved, so what's being read or written stays put
+    for (const n of out){ if (n === at) at = at.nextSibling; else box.insertBefore(n, at); }
+    // messages no longer shown are let go, with their pictures
+    for (const [k, c] of S.nodes) if (!used.has(c.node)) S.nodes.delete(k);
+  }
   if (!list.length) $("#msgList").append(el("p", {class:"empty-chat"}, `Nothing here yet. Say something.`));
   if (opts.keep) scroller.scrollTop = oldTop + (scroller.scrollHeight - oldH);
   else if (wasStick || opts.bottom) toBottom();
@@ -1092,6 +1113,31 @@ function linkify(text){
 /* pictures and videos in lists load when they come near the screen, not all at once */
 const lazyIO = "IntersectionObserver" in window ? new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting){ lazyIO.unobserve(e.target); e.target._load?.(); } }, {rootMargin: "400px 0px"}) : null;
 function whenSeen(node, fn){ if (!lazyIO) return fn(); node._load = fn; lazyIO.observe(node); }
+/* Pictures and videos in the chat are let go again once they're far from the screen, and come back
+   when they're near it. Their place keeps its size, so the chat doesn't jump. */
+const chatIO = "IntersectionObserver" in window ? new IntersectionObserver(es => { for (const e of es) e.isIntersecting ? e.target._show() : e.target._hide(); }, {root: scroller, rootMargin: "1500px 0px"}) : null;
+function chatMedia(node, getURL){
+  let near = false, busy = false, tries = 0;
+  const free = () => { node.style.width = node.style.height = ""; };
+  const show = async () => {
+    near = true; if (busy || node.getAttribute("src")) return;
+    busy = true;
+    try { const u = await getURL(); if (near) node.src = u; }
+    catch { if (++tries < 40) setTimeout(() => { if (near) show(); }, 3000); }
+    finally { busy = false; }
+  };
+  node._show = show;
+  node._hide = () => {
+    near = false;
+    if (!node.getAttribute("src") || !node.isConnected || !node.offsetWidth) return; // the chat itself is hidden: nothing to measure
+    if (node.tagName === "VIDEO" && (!node.paused || node.currentTime > 0 || document.pictureInPictureElement === node)) return; // someone is watching it
+    node.style.width = node.offsetWidth + "px"; node.style.height = node.offsetHeight + "px";
+    node.removeAttribute("src"); if (node.tagName === "VIDEO") node.load();
+  };
+  node.addEventListener(node.tagName === "VIDEO" ? "loadeddata" : "load", free);
+  if (chatIO) chatIO.observe(node); else show();
+  return node;
+}
 Sync.inUse = u => !!document.querySelector(`[src="${u}"]`) || [...S.nodes.values()].some(c => c.node.querySelector?.(`[src="${u}"]`));
 // opts.thumb: show a small copy (the full picture opens in the lightbox); opts.lazy: wait until it's near the screen
 function fileImg(room, id, attrs = {}, opts = {}){
@@ -1108,7 +1154,7 @@ function msgNode(r, m, cont, hs, prof){
     const isVid = f => /^video\//.test(f.type || "");
     const imgs = files.filter(isImg), vids = files.filter(isVid), rest = files.filter(f => !isImg(f) && !isVid(f));
     const box = el("div", {class:"atts" + (imgs.length + vids.length === 1 && !rest.length ? " single" : "")});
-    for (const f of imgs){ const im = fileImg(r, f.id, {alt: f.name, onclick: () => openLightbox(f.id)}, {thumb: 720, lazy: true}); im.addEventListener("load", () => { if (S.stick) toBottom(); }); box.append(im); }
+    for (const f of imgs){ const im = chatMedia(el("img", {alt: f.name, onclick: () => openLightbox(f.id)}), () => Sync.thumbURL(r, f.id, 720)); im.addEventListener("load", () => { if (S.stick) toBottom(); }); box.append(im); }
     for (const f of vids){
       const v = el("video", {controls: true, playsinline: true, preload: "metadata", title: f.name});
       let tries = 0; const load = () => Sync.fileURL(r, f.id).then(u => { v.src = u; }).catch(() => { if (++tries < 40) setTimeout(load, 3000); });
@@ -1117,7 +1163,7 @@ function msgNode(r, m, cont, hs, prof){
         ph.onclick = () => { ph.replaceWith(v); v.autoplay = true; load(); };
         box.append(ph); continue;
       }
-      whenSeen(v, load);
+      chatMedia(v, () => Sync.fileURL(r, f.id));
       v.addEventListener("loadedmetadata", () => {
         if (v.duration === Infinity){ const back = () => { v.removeEventListener("timeupdate", back); v.currentTime = 0; }; v.addEventListener("timeupdate", back); v.currentTime = 1e9; }
         if (S.stick) toBottom();
@@ -1139,14 +1185,35 @@ function msgNode(r, m, cont, hs, prof){
   const rx = reactions(r, m);
   if (rx.size) bubble.append(el("div", {class: "rx-row"}, ...REACTS.filter(e => rx.has(e)).map(e => { const who = rx.get(e);
     return el("button", {class: "rx-chip" + (who.includes(Me.name) ? " on" : ""), title: who.join(", "), onclick: () => react(m, e)}, e, el("small", {}, String(who.length))); })));
-  bubble.addEventListener("dblclick", e => { if (!e.target.closest("img,a")) heart(m); });
+  bubble.addEventListener("dblclick", e => { if (!e.target.closest("img,a,.text-edit")) heart(m); });
   const acts = el("div", {class:"acts"},
     el("button", {class: hs.includes(Me.name) ? "on" : "", title:"Heart", "aria-label":"Heart", onclick: () => heart(m)}, icon("heart")),
     el("button", {title: "React", "aria-label": "React", onclick: e => reactPicker(m, e.currentTarget)}, "☺"),
     el("button", {class: Bookmarks.has(r, m) ? "on" : "", title: Bookmarks.has(r, m) ? "Bookmarked (click to remove)" : "Bookmark this message", "aria-label": "Bookmark", onclick: e => { Bookmarks.toggle(r, m); e.currentTarget.classList.toggle("on", Bookmarks.has(r, m)); }}, icon("bookmark")),
-    m.text || (m.attachments || []).length ? el("button", {title: "Copy the message", "aria-label": "Copy the message", onclick: async () => toast(await copyText(m.text || (m.attachments || []).map(f => f.name).join("\n")) ? "Copied." : "Couldn't copy.")}, "⧉") : null,
+    m.text || (m.attachments || []).length ? el("button", {title: "Copy the message", "aria-label": "Copy the message", onclick: async () => toast(await copyText(m.text || (m.attachments || []).map(f => f.name).join("\n")) ? "Copied." : "Couldn't copy.")}, icon("copy")) : null,
+    m.text && m.kind !== "roll" ? el("button", {title: "Open as text, to copy a part of it", "aria-label": "Open as text to copy", onclick: () => openText(m, bubble)}, icon("text")) : null,
     mine ? el("button", {title:"Delete", "aria-label":"Delete message", onclick: () => delMsg(m)}, icon("trash")) : null);
   return el("div", {class: `msg ${mine ? "mine" : "theirs"}${cont ? " cont" : ""}`, "data-uid": m.uid}, mine ? null : avatarEl(prof || {name: m.author}, {size:"chat", card: true}), bubble, acts);
+}
+/* anyone's message as a writing box, to pick out or tidy up the part to copy. Only a copy on this
+   screen: the message itself never changes, for anyone. */
+function openText(m, bubble){
+  const old = bubble.querySelector(".text-edit"); if (old) return old._close();
+  const text = bubble.querySelector(".text"); if (!text) return;
+  const width = bubble.offsetWidth;
+  const ta = el("textarea", {"aria-label": "The message's text, to copy from", spellcheck: "false"}); ta.value = m.text;
+  const fit = () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight + 2, innerHeight * .5) + "px"; };
+  const picked = () => ta.value.slice(ta.selectionStart, ta.selectionEnd);
+  const copyBtn = el("button", {class: "btn", onmousedown: e => e.preventDefault(), onclick: async () => toast(await copyText(picked() || ta.value) ? "Copied." : "Couldn't copy.")}, "Copy all");
+  const label = () => { copyBtn.textContent = picked() ? "Copy selected" : "Copy all"; };
+  const box = el("div", {class: "text-edit"}, ta,
+    el("div", {class: "te-row"}, el("small", {}, "Only you see changes here"), copyBtn, el("button", {class: "btn", onclick: () => box._close()}, "Done")));
+  box._close = () => { box.remove(); text.hidden = false; bubble.style.minWidth = ""; renderMessages(); };
+  for (const ev of ["select", "keyup", "pointerup", "input"]) ta.addEventListener(ev, () => setTimeout(label, 0));
+  ta.addEventListener("input", fit);
+  ta.addEventListener("keydown", e => { if (e.key === "Escape"){ e.preventDefault(); e.stopPropagation(); box._close(); } });
+  bubble.style.minWidth = `min(100% - 54px, ${Math.max(width, 300)}px)`;
+  text.hidden = true; text.after(box); fit(); ta.focus({preventScroll: true}); box.scrollIntoView({block: "nearest"});
 }
 function fileChip(r, f){
   return el("a", {class:"filechip", href:"#", title:"Download " + f.name, onclick: async e => { e.preventDefault();

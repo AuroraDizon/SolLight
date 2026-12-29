@@ -566,9 +566,9 @@ const Sync = {
       onProgress && onProgress((i + 1) / n);
     }
   },
-  /* Decrypted files live in memory as blob URLs. Only the most recent ones are kept (about 80 MB);
+  /* Decrypted files live in memory as blob URLs. Only the most recent ones are kept (about 40 MB);
      older ones that nothing on screen is showing are let go, and come back from this device's store if needed. */
-  sizes: new Map(), used: new Map(), keepMB: 80,
+  sizes: new Map(), used: new Map(), keepMB: 40,
   inUse: u => !!document.querySelector(`[src="${u}"]`),
   remember(ck, p){
     this.urls.set(ck, p); this.used.set(ck, Date.now());

@@ -2,8 +2,8 @@
 /* Sol Light: your account on the server, the admin panel, friends and profiles,
    feedback, and the update check. */
 
-const APP_VERSION = "1.1.0";
-const APP_BUILD = "2026-12-28 17:43"; // set by tools/stamp.sh at each build, so two builds of 1.0.0 can be told apart
+const APP_VERSION = "1.1.1";
+const APP_BUILD = "2026-12-28 18:32"; // set by tools/stamp.sh at each build, so two builds of 1.0.0 can be told apart
 // the project's community chat, shown in Settings › Help and updates when set (forks: put your own, or "")
 const COMMUNITY_URL = "https://discord.gg/v7X4qz9tAx";
 // append, leaving out anything that's null or false
