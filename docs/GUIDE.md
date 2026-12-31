@@ -413,7 +413,7 @@ they're the default. They're kept in the data folder under `voices`.
 
 **Menus in Read too.** Read (books, comics, ebooks) has its own menus, kept apart from Watch's:
 **🗂 Organize menus** on Read's first page opens the same organizer for the reading folders, with
-Fill from a folder, submenus, ordering, Select all and Hide (from Read). Filling from a folder
+Fill from folders, submenus, ordering, Select all and Hide (from Read). Filling from a folder
 brings in every book inside; a folder holding several books (a comics series, say) comes in as one
 tile that opens it. Read's first page shows the menus, with "▸ All shelves" for the plain folders.
 
@@ -422,11 +422,10 @@ and press **🙈 Hide from Watch**. It no longer shows on Watch's pages for anyo
 and menus that fill from the folder above it leave it out. Admins still find it in the organizer
 (marked 🙈), and anything in it can still be put in a menu by hand. **👁 Show on Watch** brings it back. Handy for a "Temp" or "To sort" folder.
 
-**Fill a menu from folders (like Plex).** The quickest way: open the menu on Watch and press
-**📂 Fill from a folder…**, open the folder you want, then choose **All its videos in one list**
-(every movie and show inside, however deep) or **Keep its subfolders** (each folder inside shows as
-its own tile). In the organizer you can do the same: open a menu on the right, tick one or more folders (or a
-whole media folder) on the left, and press **F9 📂 Fill from folders**. The menu then shows every
+**Fill a menu from folders (like Plex).** Press **🗂 Organize menus**, open a
+menu on the right, tick one or more folders (or a whole media folder) on the left, and press
+**F9 📂 Fill from folders**. Then choose **All its videos in one list** (every movie and show inside,
+however deep) or **Keep its subfolders** (each folder inside shows as its own tile). The menu shows every
 video inside those folders and their subfolders, and new files show up there by themselves. A movie
 in its own folder plays from its poster, and a TV show (Season folders, or episodes named like
 S01E02) stays together as one show. Things that came from a folder have a 📂 mark. They can be arranged like anything else: ↑ Move up and ↓ Move down (the order is kept, and new files go at the end), F6 Move to… a submenu, or F8 Take out. Taking one out

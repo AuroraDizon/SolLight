@@ -38,10 +38,10 @@ import (
 // or "open" (Sol Light: the server gives out room access, reachable from the internet).
 var edition = "locked"
 
-const appVersion = "1.1.1"
+const appVersion = "1.2.0"
 
 // appBuild: when this server was built (tools/stamp.sh), shown in Settings next to the version
-const appBuild = "2026-12-28 18:32"
+const appBuild = "2026-12-31 13:09"
 
 var allFeatures = []string{"forum", "notebook", "journal", "watch", "read", "music", "board", "files",
 	"bookmarks", "split", "calls", "voice", "friends", "librarySharing", "linkPreviews", "feedback"}
@@ -185,6 +185,7 @@ type Accounts struct {
 	file  string
 	d     accountData
 	fails map[string][]time.Time
+	turn  map[string]time.Time // when an address that keeps getting it wrong may try again
 	dirty bool
 }
 
@@ -200,7 +201,7 @@ func defaultSettings() Settings {
 }
 
 func openAccounts(dir string) *Accounts {
-	a := &Accounts{file: filepath.Join(dir, "accounts.json"), fails: map[string][]time.Time{}}
+	a := &Accounts{file: filepath.Join(dir, "accounts.json"), fails: map[string][]time.Time{}, turn: map[string]time.Time{}}
 	a.d.Settings = defaultSettings()
 	if b, err := os.ReadFile(a.file); err == nil {
 		if err := json.Unmarshal(b, &a.d); err != nil {
@@ -429,9 +430,12 @@ func clientIP(r *http.Request) string {
 	return h
 }
 
-// tooMany: five wrong passwords from one address in ten minutes means a pause.
-func (a *Accounts) tooMany(ip string) bool {
-	cut := time.Now().Add(-10 * time.Minute)
+// pause: nobody is locked out for getting a password wrong. After five wrong ones from one address in
+// ten minutes each further try only takes longer, 15 seconds at most and one after the other, so that a
+// program can't race through a list of passwords. false: far too many are waiting already.
+func (a *Accounts) pause(ip string) (time.Duration, bool) {
+	now := time.Now()
+	cut := now.Add(-10 * time.Minute)
 	keep := a.fails[ip][:0]
 	for _, t := range a.fails[ip] {
 		if t.After(cut) {
@@ -439,7 +443,39 @@ func (a *Accounts) tooMany(ip string) bool {
 		}
 	}
 	a.fails[ip] = keep
-	return len(keep) >= 5
+	if len(keep) < 5 {
+		delete(a.turn, ip)
+		return 0, true
+	}
+	wait := 15 * time.Second
+	if n := len(keep) - 5; n < 4 {
+		wait = time.Second << n
+	}
+	at := a.turn[ip]
+	if at.Before(now) {
+		at = now
+	}
+	at = at.Add(wait)
+	if at.Sub(now) > 45*time.Second {
+		return 0, false
+	}
+	a.turn[ip] = at
+	return at.Sub(now), true
+}
+
+// waitTurn does the waiting. The caller holds the lock; it's let go meanwhile, so others can sign in.
+func (a *Accounts) waitTurn(w http.ResponseWriter, ip string) bool {
+	d, ok := a.pause(ip)
+	if !ok {
+		fail(w, 429, "Too many tries at once. Wait a few seconds and try again.")
+		return false
+	}
+	if d > 0 {
+		a.mu.Unlock()
+		time.Sleep(d)
+		a.mu.Lock()
+	}
+	return true
 }
 
 func (a *Accounts) newSession(u *User, dev string) string {
@@ -528,8 +564,11 @@ func (h *Hub) register(w http.ResponseWriter, r *http.Request) {
 	if first {
 		role = "admin"
 		if needsSetupCode(r) {
-			if acct.tooMany(clientIP(r)) {
-				fail(w, 429, "Too many tries. Wait ten minutes and try again.")
+			if !acct.waitTurn(w, clientIP(r)) {
+				return
+			}
+			if len(acct.d.Users) > 0 { // somebody else was first meanwhile
+				fail(w, 409, "This server has its first account now. Try again.")
 				return
 			}
 			if setupCode == "" || subtle.ConstantTimeCompare([]byte(strings.ToUpper(strings.TrimSpace(b.Invite))), []byte(setupCode)) != 1 {
@@ -585,9 +624,8 @@ func (h *Hub) login(w http.ResponseWriter, r *http.Request) {
 	}
 	ip := clientIP(r)
 	acct.mu.Lock()
-	if acct.tooMany(ip) {
+	if !acct.waitTurn(w, ip) {
 		acct.mu.Unlock()
-		fail(w, 429, "Too many tries. Wait ten minutes and try again.")
 		return
 	}
 	u := acct.byLogin(b.Login)

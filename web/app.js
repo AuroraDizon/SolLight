@@ -2156,7 +2156,8 @@ async function exportRoom(withFiles, lock, room){
 /* ================================================================ settings */
 $("#settingsBtn").onclick = () => openSettings();
 function openSettings(tab){
-  modal("Settings", body => {
+  const at = $("#overlay .modal[aria-label=\"Settings\"] .body")?.scrollTop || 0; // opened again after a change: stay at the same place
+  const page = modal("Settings", body => {
     const s = S.set, t = THEMES[s.theme];
     const set = (k, v) => { s[k] = v; saveSettings(); applyLook(); };
     const range = (label, k, min, max, step) => el("div", {class:"setrow"}, el("label", {}, label), el("input", {type:"range", min, max, step, value: s[k], oninput: e => set(k, +e.target.value)}));
@@ -2170,9 +2171,9 @@ function openSettings(tab){
     const roomSec = el("section", {}, el("h3", {}, "This room: " + r.title));
     const meta = r.meta, feats = meta.features || {chat:true};
     const rname = el("input", {class:"field", value: r.title, maxlength:60, style:"flex:1 1 200px"});
-    const fsw = (label, f) => !Server.on(SERVER_FEATURE[f === "notebook" ? "note" : f] || f) ? null : el("div", {class:"setrow"}, el("label", {}, label), el("input", {type:"checkbox", class:"switch", checked: ["diary", "watch", "read", "files", "forum"].includes(f) ? feats[f] !== false : !!feats[f], onchange: async e => { await Sync.put(r, "meta", {...meta, features: {...feats, [f]: e.target.checked}}); closeModal(); selectRoom(r); }}));
+    const fsw = (label, f) => !Server.on(SERVER_FEATURE[f === "notebook" ? "note" : f] || f) ? null : el("div", {class:"setrow"}, el("label", {}, label), el("input", {type:"checkbox", class:"switch", checked: ["diary", "watch", "read", "files", "forum"].includes(f) ? feats[f] !== false : !!feats[f], onchange: async e => { const on = e.target.checked, m = r.meta; await Sync.put(r, "meta", {...m, features: {...(m.features || {chat: true}), [f]: on}}); if (r === R()) selectRoom(r); }})); // the settings stay open, and each switch starts from how things are now
     const phraseBox = el("div", {class:"phrase", hidden: true}, r.phrase);
-    roomSec.append(el("div", {class:"setrow"}, rname, el("button", {class:"btn", onclick: async () => { await Sync.put(r, "meta", {...meta, name: rname.value.trim() || r.title}); await Rooms.save(); renderAll(); toast("Renamed for everyone."); }}, "Rename")),
+    roomSec.append(el("div", {class:"setrow"}, rname, el("button", {class:"btn", onclick: async () => { await Sync.put(r, "meta", {...r.meta, name: rname.value.trim() || r.title}); await Rooms.save(); renderAll(); toast("Renamed for everyone."); }}, "Rename")),
       fsw("Forum tab (posts, pictures and status updates for everyone in the room)", "forum"), fsw("Shared notebook", "notebook"), fsw("Whiteboard", "board"), fsw("Journal tab (your private journal, and entries shared here)", "diary"), fsw("Watch tab (videos from the server)", "watch"), fsw("Read tab (comics and ebooks from the server)", "read"), fsw("Files tab (files shared in this room)", "files"),
       el("p", {class:"note"}, "In the room now: " + (r.profiles().map(p => p.name).join(", ") || "just you so far")),
       el("div", {class:"setrow"}, Server.open ? "" : el("button", {class:"btn", onclick: e => { phraseBox.hidden = !phraseBox.hidden; e.currentTarget.textContent = phraseBox.hidden ? "Show the room's phrase" : "Hide the phrase"; }}, "Show the room's phrase"),
@@ -2181,7 +2182,7 @@ function openSettings(tab){
           if (Server.open){ try { await Server.api("/hub/rooms/leave", {id: r.id}); } catch (x){ return toast(x.message); } }
           await Rooms.remove(r); closeModal(); Rooms.list.length ? selectRoom(Rooms.current) : showFirstRoom(); }}, "Leave this room")),
       Server.open ? "" : phraseBox);
-    roomMembersSection(r).then(sec => sec && roomSec.append(sec));
+    roomMembersSection(r).then(sec => { if (!sec) return; const now = page.scrollTop; roomSec.append(sec); if (at && now >= 1) page.scrollTop = at; }); // it comes a moment later, above the place that was kept
     const meSec = el("section", {}, el("h3", {}, "Your account"),
       el("div", {class:"setrow"}, el("span", {}, `${Me.name} (${Server.me?.login || Me.login || ""}) on ${Server.cfg?.name || "your server"}`),
         el("button", {class:"btn", onclick: () => openProfile()}, "Profile and password")),
@@ -2267,6 +2268,7 @@ function openSettings(tab){
           el("p", {class:"note"}, "Watching together and the chat bubbles over the video only work in Sol Light's in-app player. Other apps (VLC, MX Player…) get a link to that one video that works for 12 hours.")] : null) : null,
       meSec, diarySec, helpSec, devSec);
   });
+  if (at) page.scrollTop = at;
 }
 async function closeApp(){
   if (S.dirty){ clearTimeout(markDirty.t); await savePage(); }

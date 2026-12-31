@@ -129,14 +129,13 @@ const Read = (() => {
       ...chain.flatMap(x => [el("span", {}, "›"), el("button", {class: "wcrumb", onclick: () => { rmOpen = x.id; draw(); }}, x.name)]),
       MediaHub.refreshBtn(async () => { rmAt = 0; rm = await Watch.readMenus(true); draw(); }))];
     if (rm.canEdit) out.push(el("div", {class: "setrow w-upbar"},
-      el("button", {class: "btn primary", onclick: () => Watch.readFill(m.id)}, "📂 Fill from a folder…"),
       el("button", {class: "btn", onclick: () => Watch.readOrganize(m.id)}, "🗂 Organize menus")));
     const subs = rmKids(m.id); if (subs.length) out.push(rmTiles(subs));
     const shown = m.shown || [], dirs = shown.filter(s => s.dir), books = shown.filter(s => !s.dir);
     if (dirs.length) out.push(el("div", {class: "w-grid"}, ...dirs.map(s => el("div", {class: "w-fwrap"},
       el("button", {class: "w-folder", onclick: () => s.missing ? toast("That isn't on the server any more (moved or renamed?).") : open(s.lib, s.path)}, shownPic(s) || letterPic(s.name), el("b", {}, s.name), el("small", {}, s.missing ? "Not found on the server" : ""))))));
     if (books.length) out.push(el("div", {class: "r-shelf"}, ...books.map(s => shelfItem(s.lib, s.path, ReadLog.get(s.lib, s.path), {art: s.art ? baseOf(s.art) : ""}))));
-    if (!subs.length && !shown.length) out.push(el("p", {class: "note"}, rm.canEdit ? "Nothing in this menu yet. Press 📂 Fill from a folder… to choose where its books come from." : "Nothing in this menu yet."));
+    if (!subs.length && !shown.length) out.push(el("p", {class: "note"}, rm.canEdit ? "Nothing in this menu yet. Press 🗂 Organize menus to put books in it." : "Nothing in this menu yet."));
     return out;
   }
   function home(){

@@ -48,6 +48,8 @@ const TopBar = (() => {
   const watch = new MutationObserver(list => { for (const m of list) sort(m.target); });
   for (const b of btns){ watch.observe(b, {attributes: true, attributeFilter: ["class", "hidden"]}); sort(b); }
 
+  $("#updBtn").addEventListener("click", async e => { const b = e.currentTarget; b.classList.add("busy"); try { await Server.checkUpdate(true); } finally { b.classList.remove("busy"); } });
+
   /* ---- rooms */
   function badge(n){ return n ? el("span", {class: "badge"}, n > 9 ? "9+" : String(n)) : null; }
   function drawRooms(){

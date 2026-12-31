@@ -494,7 +494,6 @@ const Watch = (() => {
     nav.push(MediaHub.refreshBtn(async () => { await loadMenus(); draw(); }));
     const out = [el("nav", {class: "w-crumbs"}, ...nav)];
     if (canMenus) out.push(el("div", {class: "setrow w-upbar w-arrange"},
-      el("button", {class: "btn primary", onclick: () => fillDialog(m)}, "📂 Fill from a folder…"),
       el("button", {class: "btn", onclick: () => orgOpen(m.id)}, "🗂 Organize menus")));
     const subs = kidsOf(m.id);
     if (subs.length) out.push(menuTiles(subs));
@@ -525,7 +524,7 @@ const Watch = (() => {
           : el("div", {class: "w-mbtns"}, vp ? el("button", {class: "btn icon", title: "Add to a playlist", "aria-label": "Add " + s.name + " to a playlist", onclick: () => addTo([{lib: s.lib, path: vp}])}, "+") : null));
     })));
     if (!subs.length && !shown.length) out.push(el("p", {class: "note"}, canMenus
-      ? "Nothing in this menu yet. Press 📂 Fill from a folder… to choose where its videos come from."
+      ? "Nothing in this menu yet. Press 🗂 Organize menus to put things in it."
       : "Nothing in this menu yet."));
     return out;
   }
@@ -717,44 +716,17 @@ const Watch = (() => {
     m.sources.push(src.keep ? {lib: src.lib, path: src.path, keep: true} : {lib: src.lib, path: src.path});
     m.items = (m.items || []).filter(it => !(it.lib === src.lib && it.path === src.path)); // filling replaces the folder put in by hand
   }
-  function fillDialog(m){
-    let lib = "", at = "", list = null, err = "";
-    const go = async (l, p) => { lib = l; at = p || ""; list = null; err = ""; draw2();
-      if (lib) try { list = await MediaHub.json("list", {lib, path: at}); } catch (e){ err = e.message; } draw2(); };
-    const finish = async keep => {
-      addSource(m, {lib, path: at, keep}); closeModal(); await saveMenus();
-      toast(`${m.name} now fills from “${at ? baseOf(at) : MediaHub.lib(lib)?.name}”: ${(menuById(m.id)?.shown || []).length} things. New files there show up by themselves.`);
-    };
-    let body;
-    const draw2 = () => {
-      if (!body) return;
-      const rows = [];
-      if (!lib) for (const x of orgLibs()) rows.push(el("button", {class: "m-row dir", onclick: () => go(x.id, "")}, SET().lib + " ", x.name));
-      else {
-        rows.push(el("button", {class: "m-row dir", onclick: () => at ? go(lib, at.includes("/") ? at.slice(0, at.lastIndexOf("/")) : "") : go("", "")}, "↑ Back"));
-        if (err) rows.push(el("p", {class: "note"}, err));
-        else if (!list) rows.push(el("p", {class: "note"}, "Loading…"));
-        else for (const d of list.dirs.slice().sort((a, b) => natural(a.name, b.name))) if (!d.play) rows.push(el("button", {class: "m-row dir", onclick: () => go(lib, (at ? at + "/" : "") + d.name)}, "📁 ", d.name));
-      }
-      const where = lib ? (MediaHub.lib(lib)?.name || "") + (at ? " / " + at : "") : "";
-      body.replaceChildren(
-        el("p", {class: "note", style: "margin-top:0"}, lib ? "Open the folder you want, then choose below." : "Pick a media folder, then open the folder you want."),
-        el("div", {class: "m-list", style: "max-height:45vh;overflow:auto"}, ...rows),
-        lib && list ? el("div", {style: "margin-top:12px"},
-          el("b", {}, "Use “" + where + "”:"),
-          el("div", {class: "setrow", style: "flex-wrap:wrap;gap:8px;margin-top:8px"},
-            el("button", {class: "btn primary", onclick: () => finish(false)}, "All its videos in one list"),
-            el("button", {class: "btn", onclick: () => finish(true)}, "Keep its subfolders")),
-          el("small", {class: "note"}, "One list: every movie and show inside, however deep. Subfolders: each folder inside shows as its own tile. Either way new files show up by themselves.")) : null);
-    };
-    modal(`Fill “${m.name}” from a folder`, b => { body = b; draw2(); });
-  }
   async function orgFill(){
     const m = menuById(Org.R.menu); if (!m) return toast("Open a menu on the right first (or make one with F7).");
     const picked = leftRows().filter(r => Org.L.sel.has(r.key) && (r.kind === "dir" || r.kind === "lib"));
     if (!picked.length) return toast("Tick one or more folders on the left first.");
+    const what = {Watch: "videos", Read: "books", Music: "music"}[SET().tab] || "files", from = picked.length === 1 ? "“" + picked[0].name + "”" : "these " + picked.length + " folders";
+    const how = await overModal(done => modal(`Fill “${m.name}”?`, b => b.append(
+      el("p", {style: "margin-top:0"}, `It will show what's in ${from}, and whatever is added there later. What the menu shows now stays.`),
+      el("div", {class: "setrow", style: "justify-content:flex-end;flex-wrap:wrap;gap:8px"}, el("button", {class: "btn", onclick: () => done("")}, "Cancel"), el("button", {class: "btn", title: "Each folder inside shows as its own tile", onclick: () => done("keep")}, "Keep its subfolders"), el("button", {class: "btn primary", title: "Everything inside, however deep", onclick: () => done("all")}, `All its ${what} in one list`)))), "");
+    if (!how) return;
     const have = new Set((m.sources || []).map(x => x.lib + "|" + x.path));
-    for (const r of picked) if (!have.has(r.lib + "|" + r.path)) addSource(m, {lib: r.lib, path: r.path});
+    for (const r of picked) if (!have.has(r.lib + "|" + r.path)) addSource(m, {lib: r.lib, path: r.path, keep: how === "keep"});
     Org.L.sel.clear(); await saveMenus(); orgDraw();
     toast(`${m.name} now fills from ${picked.length === 1 ? "“" + picked[0].name + "”" : picked.length + " folders"}: ${(menuById(m.id)?.shown || []).length} things.`);
   }
@@ -1806,10 +1778,8 @@ const Watch = (() => {
     // Read's menus, through the same code: load them, open the organizer, fill one from a folder
     async readMenus(fresh){ if (Org.view && menuSet !== "read") throw new Error("busy"); useSet("read"); if (fresh || !menusAt || Date.now() - menusAt > 60000) await loadMenus(); return {menus, canEdit: canMenus, off: offWatch}; },
     async readOrganize(at){ if (Org.view) return; useSet("read"); await loadMenus(); orgOpen(at || ""); },
-    async readFill(id){ useSet("read"); await loadMenus(); const m = menuById(id); if (m) fillDialog(m); },
     async musicMenus(fresh){ if (Org.view && menuSet !== "music") throw new Error("busy"); useSet("music"); if (fresh || !menusAt || Date.now() - menusAt > 60000) await loadMenus(); return {menus, canEdit: canMenus, off: offWatch}; },
     async musicOrganize(at){ if (Org.view) return; useSet("music"); await loadMenus(); orgOpen(at || ""); },
-    async musicFill(id){ useSet("music"); await loadMenus(); const m = menuById(id); if (m) fillDialog(m); },
     render(){ if (!now && !lib) WatchLog.pull().then(ch => { if (ch && !now && !lib) draw(); }); if (!now || !video) draw(); else { const s = $(".w-who"); if (s && together) s.textContent = watchers(); if (partyOpen) draw(); } },
     bubble,
     libsChanged(){ if (R()) roomLayout(R()); draw(); },

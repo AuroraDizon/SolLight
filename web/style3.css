@@ -1132,3 +1132,4 @@ body.gate-on #sky,body.gate-on .glow,body.gate-on #bgimg{display:none}
 .ph-item{display:flex;justify-content:space-between;gap:12px;text-align:left}
 .ph-item span{color:var(--silver-dim);font-size:13px}
 .ph-view{max-height:55vh;overflow:auto;border:1px solid rgba(255,255,255,.1);border-radius:8px;padding:12px}
+#updBtn .lb:empty{display:none}#updBtn.news{width:auto;padding:0 13px;gap:7px;color:var(--white);border-color:var(--a)}#updBtn.busy .i{animation:updspin .8s linear infinite}@keyframes updspin{to{transform:rotate(1turn)}}

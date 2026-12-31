@@ -279,7 +279,6 @@ const Music = (() => {
       el("nav", {class: "w-crumbs"}, el("button", {class: "wcrumb", onclick: () => { mmOpen = null; draw(); }}, "Music"),
         ...chain.flatMap(x => [el("span", {}, "›"), el("button", {class: "wcrumb", onclick: () => { mmOpen = x.id; draw(); }}, x.name)])),
       mm.canEdit ? el("div", {class: "setrow", style: "justify-content:flex-start;gap:6px;margin:6px 0;flex-wrap:wrap"},
-        el("button", {class: "btn small", onclick: () => Watch.musicFill(m.id)}, "📂 Fill from a folder…"),
         el("button", {class: "btn small", onclick: () => (mini = true, draw(), Watch.musicOrganize(m.id))}, "🗂 Organize")) : null,
       tracks.length ? el("div", {class: "setrow", style: "justify-content:flex-start;gap:6px;margin:6px 0;flex-wrap:wrap"},
         el("button", {class: "btn", onclick: () => { shuffle = false; playTracks(tracks, 0); }}, "▶ Play all"),
@@ -289,7 +288,7 @@ const Music = (() => {
         ...albums.map(a => el("button", {class: "m-row dir", onclick: () => { mmOpen = null; browse(a.lib, a.path); }}, "💿 ", a.name)),
         ...tracks.map((t, i) => { const playing = cur() && cur().path === t.path;
           return el("div", {class: "m-line"}, el("button", {class: "m-row" + (playing ? " on" : ""), onclick: () => playTracks(tracks, i)}, playing ? "♪ " : "", t.name, t.album ? el("small", {}, "  " + t.album) : null), plusBtn([t])); })),
-      !mmKids(m.id).length && !shown.length ? el("p", {class: "note"}, mm.canEdit ? "Nothing in this menu yet. Press 📂 Fill from a folder… to choose where its music comes from." : "Nothing in this menu yet.") : null);
+      !mmKids(m.id).length && !shown.length ? el("p", {class: "note"}, mm.canEdit ? "Nothing in this menu yet. Press 🗂 Organize to put music in it." : "Nothing in this menu yet.") : null);
   }
   function libraryPane(){
     freshMM();
